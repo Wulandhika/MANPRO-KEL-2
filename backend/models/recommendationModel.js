@@ -1,4 +1,12 @@
+
 const db = require("../config/db");
+
+// ==================================================
+// FINDIT - RECOMMENDATION MODEL
+// ==================================================
+
+// Mengambil rekomendasi beserta detail barang.
+// Informasi rahasia barang tidak dikirim ke pengguna.
 
 const recommendationQuery = `
     SELECT
@@ -6,9 +14,13 @@ const recommendationQuery = `
         r.user_id,
         r.report_id,
         r.item_id,
+
         r.similarity_score,
+
         r.similarity_score AS match_score,
+
         r.created_at,
+
         i.item_name,
         i.category,
         i.color,
@@ -18,39 +30,90 @@ const recommendationQuery = `
         i.found_date,
         i.found_time,
         i.status
+
     FROM recommendations r
+
     INNER JOIN items i
         ON i.id = r.item_id
+
     INNER JOIN reports rp
         ON rp.id = r.report_id
         AND rp.user_id = r.user_id
 `;
 
+// ==================================================
+// FILTER REKOMENDASI AKTIF
+// ==================================================
+
+const activeRecommendationFilter = `
+    AND i.status = 'available'
+
+    AND rp.status IN (
+        'pending',
+        'matched'
+    )
+
+    AND rp.verification_status IN (
+        'pending',
+        'approved'
+    )
+
+    AND i.found_date >= rp.lost_date
+`;
+
+// ==================================================
+// MENGAMBIL SELURUH REKOMENDASI PENGGUNA
+// ==================================================
+
 const getRecommendationsByUser = async (userId) => {
+
     const result = await db.query(
         `${recommendationQuery}
+
          WHERE r.user_id = $1
-         AND i.status = 'available'
-         AND rp.status = 'pending'
-         ORDER BY r.similarity_score DESC, r.id ASC`,
+
+         ${activeRecommendationFilter}
+
+         ORDER BY
+            r.similarity_score DESC,
+            r.id ASC`,
+
         [userId]
     );
 
     return result.rows;
 };
 
-const getRecommendationById = async (id, userId) => {
+// ==================================================
+// MENGAMBIL DETAIL REKOMENDASI
+// ==================================================
+
+const getRecommendationById = async (
+    id,
+    userId
+) => {
+
     const result = await db.query(
         `${recommendationQuery}
+
          WHERE r.id = $1
+
          AND r.user_id = $2
-         AND i.status = 'available'
-         AND rp.status = 'pending'`,
-        [id, userId]
+
+         ${activeRecommendationFilter}`,
+
+        [
+            id,
+            userId
+        ]
     );
 
     return result.rows[0];
 };
+
+// ==================================================
+// MENYIMPAN REKOMENDASI AI
+// ==================================================
 
 const createRecommendation = async ({
     user_id,
@@ -58,18 +121,33 @@ const createRecommendation = async ({
     item_id,
     similarity_score
 }) => {
+
     const result = await db.query(
         `INSERT INTO recommendations (
             user_id,
             report_id,
             item_id,
             similarity_score
-         )
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (report_id, item_id)
-         DO UPDATE SET
-             similarity_score = EXCLUDED.similarity_score
-         RETURNING *`,
+        )
+
+        VALUES (
+            $1,
+            $2,
+            $3,
+            $4
+        )
+
+        ON CONFLICT (
+            report_id,
+            item_id
+        )
+
+        DO UPDATE SET
+            similarity_score =
+                EXCLUDED.similarity_score
+
+        RETURNING *`,
+
         [
             user_id,
             report_id,
@@ -81,17 +159,36 @@ const createRecommendation = async ({
     return result.rows[0];
 };
 
-const deleteRecommendation = async (id, userId) => {
+// ==================================================
+// MENGHAPUS REKOMENDASI
+// ==================================================
+
+const deleteRecommendation = async (
+    id,
+    userId
+) => {
+
     const result = await db.query(
         `DELETE FROM recommendations
+
          WHERE id = $1
+
          AND user_id = $2
+
          RETURNING id`,
-        [id, userId]
+
+        [
+            id,
+            userId
+        ]
     );
 
     return result.rows[0];
 };
+
+// ==================================================
+// EXPORT MODEL
+// ==================================================
 
 module.exports = {
     getRecommendationsByUser,

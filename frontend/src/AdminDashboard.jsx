@@ -1,10 +1,15 @@
-﻿import DataPengguna from "./DataPengguna.jsx";
+﻿
+import DataPengguna from "./DataPengguna.jsx";
 import DataBarang from "./DataBarang.jsx";
 import InputBarangTemuan from "./InputBarangTemuan.jsx";
 import VerifikasiLaporan from "./VerifikasiLaporan.jsx";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import "./AdminDashboard.css";
+
+// ==========================================
+// MENU ADMIN
+// ==========================================
 
 const MENU = [
   {
@@ -34,6 +39,10 @@ const MENU = [
   },
 ];
 
+// ==========================================
+// KOMPONEN DAN FUNGSI BANTU
+// ==========================================
+
 function Icon({ name, className = "" }) {
   return (
     <span
@@ -58,6 +67,7 @@ function formatTanggal(value) {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: "Asia/Jakarta",
   });
 }
 
@@ -68,8 +78,9 @@ function formatId(item) {
 
   const date = new Date(
     item.tanggalLaporan ||
+      item.created_at ||
       item.waktu ||
-      Date.now()
+      0
   );
 
   const periode = Number.isNaN(date.getTime())
@@ -78,56 +89,81 @@ function formatId(item) {
         date.getMonth() + 1
       ).padStart(2, "0")}`;
 
-  const kode = String(item.id || "0000")
+  const kode = String(
+    item.apiId ?? item.id ?? "0000"
+  )
     .replace(/[^a-zA-Z0-9]/g, "")
-    .slice(-4)
+    .padStart(4, "0")
     .toUpperCase();
 
   return `#LPR-${periode}-${kode}`;
 }
 
 function namaPelapor(item) {
-  if (item.namaPelapor) {
-    return item.namaPelapor;
-  }
-
-  if (item.pelapor === "demo@findit.test") {
-    return "Dimas Fauzi";
-  }
-
-  if (item.pelapor === "admin@findit.test") {
-    return "Admin FindIt";
-  }
-
   return (
+    item.namaPelapor ||
+    item.user_name ||
+    item.reporter_name ||
     item.pelapor?.split("@")[0] ||
     "Pengguna"
   );
 }
 
 function perluVerifikasi(item) {
-  if (item.statusVerifikasi === "Ditolak") {
+  if (!item || item.tipe !== "HILANG") {
     return false;
   }
 
-  if (item.statusVerifikasi === "Terverifikasi") {
+  if (
+    item.verification_status === "approved" ||
+    item.verification_status === "rejected" ||
+    item.statusVerifikasi === "Terverifikasi" ||
+    item.statusVerifikasi === "Ditolak" ||
+    item.status === "Ditolak" ||
+    item.status === "Dikembalikan" ||
+    item.status === "Dibatalkan" ||
+    item.status === "Ditutup"
+  ) {
     return false;
   }
 
   return (
-    item.statusVerifikasi ===
-      "Menunggu Verifikasi" ||
+    item.verification_status === "pending" ||
+    item.statusVerifikasi === "Menunggu Verifikasi" ||
     item.status === "Menunggu Verifikasi" ||
     (
-      item.tipe === "HILANG" &&
       item.status === "Hilang" &&
       !item.statusVerifikasi
     )
   );
 }
 
+function statusLaporan(item) {
+  if (item.verification_status === "approved") {
+    return "Terverifikasi";
+  }
+
+  if (item.verification_status === "rejected") {
+    return "Ditolak";
+  }
+
+  if (perluVerifikasi(item)) {
+    return "Menunggu Verifikasi";
+  }
+
+  return (
+    item.statusVerifikasi ||
+    item.status ||
+    "-"
+  );
+}
+
+// ==========================================
+// FOTO BARANG
+// ==========================================
+
 function FotoBarang({ item }) {
-  const [error, setError] = useState(false);
+  const [fotoGagal, setFotoGagal] = useState("");
 
   const kategori = String(
     item.kategori || ""
@@ -145,15 +181,22 @@ function FotoBarang({ item }) {
     icon = "backpack";
   } else if (kategori.includes("minum")) {
     icon = "water_bottle";
+  } else if (kategori.includes("aksesori")) {
+    icon = "eyeglasses";
+  } else if (kategori.includes("dokumen")) {
+    icon = "description";
+  } else if (kategori.includes("pakaian")) {
+    icon = "checkroom";
   }
 
   return (
     <div className="ad-item-photo">
-      {item.gambar && !error ? (
+      {item.gambar && fotoGagal !== item.gambar ? (
         <img
           src={item.gambar}
-          alt={item.nama}
-          onError={() => setError(true)}
+          alt={item.nama || "Foto barang"}
+          loading="lazy"
+          onError={() => setFotoGagal(item.gambar)}
         />
       ) : (
         <Icon name={icon} />
@@ -219,14 +262,20 @@ function WeeklyChart({ barang }) {
 
     const offset = (mulai.getDay() + 6) % 7;
 
-    mulai.setDate(mulai.getDate() - offset);
+    mulai.setDate(
+      mulai.getDate() - offset
+    );
 
     const akhir = new Date(mulai);
-    akhir.setDate(akhir.getDate() + 7);
+
+    akhir.setDate(
+      akhir.getDate() + 7
+    );
 
     barang.forEach((item) => {
       const tanggal = new Date(
         item.tanggalLaporan ||
+          item.created_at ||
           item.waktu ||
           ""
       );
@@ -239,7 +288,8 @@ function WeeklyChart({ barang }) {
         return;
       }
 
-      const index = (tanggal.getDay() + 6) % 7;
+      const index =
+        (tanggal.getDay() + 6) % 7;
 
       if (item.tipe === "HILANG") {
         hilang[index] += 1;
@@ -250,7 +300,10 @@ function WeeklyChart({ barang }) {
       }
     });
 
-    return { hilang, ditemukan };
+    return {
+      hilang,
+      ditemukan,
+    };
   }, [barang]);
 
   const max = Math.max(
@@ -267,6 +320,7 @@ function WeeklyChart({ barang }) {
     }));
 
   const titikHilang = titik(data.hilang);
+
   const titikTemuan = titik(data.ditemukan);
 
   const garisHilang = titikHilang
@@ -426,7 +480,9 @@ function WeeklyChart({ barang }) {
 
         <div className="ad-chart-days">
           {hari.map((item) => (
-            <span key={item}>{item}</span>
+            <span key={item}>
+              {item}
+            </span>
           ))}
         </div>
       </div>
@@ -461,6 +517,7 @@ function ReportTable({
             <th>Tipe</th>
             <th>Tanggal</th>
             <th>Status</th>
+
             <th className="ad-align-right">
               Aksi
             </th>
@@ -537,6 +594,7 @@ function ReportTable({
                 <td className="ad-date">
                   {formatTanggal(
                     item.tanggalLaporan ||
+                      item.created_at ||
                       item.waktu
                   )}
                 </td>
@@ -545,11 +603,7 @@ function ReportTable({
                   <span className="ad-status">
                     <i />
 
-                    {perluVerifikasi(item)
-                      ? "Menunggu Verifikasi"
-                      : item.statusVerifikasi ||
-                        item.status ||
-                        "-"}
+                    {statusLaporan(item)}
                   </span>
                 </td>
 
@@ -583,31 +637,65 @@ function ReviewModal({
   onVerify,
   onDetail,
 }) {
-  if (!item) return null;
-
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const processing = useRef(false);
+
+  if (!item) return null;
+
+  function handleClose() {
+    if (!processing.current) {
+      onClose();
+    }
+  }
+
   async function handleVerify(approved) {
+    if (processing.current) return;
+
     setError("");
 
-    if (!onVerify) {
+    if (!perluVerifikasi(item)) {
       setError(
-        "Fungsi verifikasi belum dihubungkan."
+        "Laporan sudah diproses atau tidak dapat diverifikasi."
       );
+
       return;
     }
 
+    if (typeof onVerify !== "function") {
+      setError(
+        "Fungsi verifikasi laporan belum tersedia."
+      );
+
+      return;
+    }
+
+    processing.current = true;
     setLoading(true);
 
     try {
-      await onVerify(item.id, approved);
+      const result = await onVerify(
+        item.id,
+        approved
+      );
+
+      if (result === false) {
+        throw new Error(
+          "Verifikasi laporan gagal."
+        );
+      }
+
       onClose();
+
     } catch (err) {
       setError(
-        err.message || "Verifikasi gagal."
+        err.message ||
+          "Verifikasi laporan gagal."
       );
+
     } finally {
+      processing.current = false;
       setLoading(false);
     }
   }
@@ -615,7 +703,7 @@ function ReviewModal({
   return (
     <div
       className="ad-modal-overlay"
-      onClick={onClose}
+      onClick={handleClose}
     >
       <section
         className="ad-modal"
@@ -627,13 +715,15 @@ function ReviewModal({
         <div className="ad-modal-heading">
           <div>
             <h2>Tinjau Laporan</h2>
+
             <p>{formatId(item)}</p>
           </div>
 
           <button
             type="button"
             className="ad-close-button"
-            onClick={onClose}
+            onClick={handleClose}
+            disabled={loading}
             aria-label="Tutup"
           >
             <Icon name="close" />
@@ -645,36 +735,76 @@ function ReviewModal({
 
           <div>
             <h3>{item.nama}</h3>
+
             <p>{item.kategori || "-"}</p>
+
+            <span className="ad-status">
+              {statusLaporan(item)}
+            </span>
           </div>
         </div>
 
         <div className="ad-modal-details">
           {[
-            ["Nama Pelapor", namaPelapor(item)],
-            ["Email", item.pelapor || "-"],
-            ["Jenis Laporan", item.tipe],
-            ["Warna", item.warna || "-"],
-            ["Merek", item.merek || "-"],
-            ["Lokasi", item.lokasi || "-"],
+            [
+              "Nama Pelapor",
+              namaPelapor(item),
+            ],
+            [
+              "Email",
+              item.pelapor || "-",
+            ],
+            [
+              "Jenis Laporan",
+              item.tipe,
+            ],
+            [
+              "Warna",
+              item.warna || "-",
+            ],
+            [
+              "Merek",
+              item.merek || "-",
+            ],
+            [
+              "Lokasi",
+              item.lokasi || "-",
+            ],
             [
               "Tanggal",
               formatTanggal(
-                item.tanggalLaporan ||
-                  item.waktu
+                item.waktu ||
+                  item.tanggalLaporan
               ),
             ],
-            ["Ciri Khusus", item.ciri || "-"],
+            [
+              "Rentang Waktu",
+              item.rentangWaktu ||
+                item.time_range ||
+                "-",
+            ],
+            [
+              "Ciri Khusus",
+              item.ciri || "-",
+            ],
+            [
+              "Status",
+              statusLaporan(item),
+            ],
           ].map(([label, value]) => (
             <div key={label}>
               <span>{label}</span>
+
               <strong>{value}</strong>
             </div>
           ))}
         </div>
 
         {error && (
-          <p className="ad-error-message">
+          <p
+            className="ad-error-message"
+            role="alert"
+          >
             {error}
           </p>
         )}
@@ -683,6 +813,7 @@ function ReviewModal({
           <button
             type="button"
             className="ad-outline-button"
+            disabled={loading}
             onClick={() => onDetail(item)}
           >
             Lihat Detail
@@ -698,7 +829,8 @@ function ReviewModal({
                   handleVerify(false)
                 }
               >
-                Tolak
+                <Icon name="close" />
+                Tolak Laporan
               </button>
 
               <button
@@ -713,7 +845,7 @@ function ReviewModal({
 
                 {loading
                   ? "Memproses..."
-                  : "Verifikasi"}
+                  : "Setujui Laporan"}
               </button>
             </>
           )}
@@ -724,28 +856,223 @@ function ReviewModal({
 }
 
 // ==========================================
+// DAFTAR PENGAJUAN KLAIM
+// ==========================================
+
+function ClaimList({
+  barang,
+  klaim,
+  onVerifyClaim,
+}) {
+  const [processingId, setProcessingId] =
+    useState(null);
+
+  const [error, setError] = useState("");
+
+  const processing = useRef(false);
+
+  const pending = klaim.filter(
+    (item) => item.status === "Menunggu"
+  );
+
+  async function handleClaim(
+    claim,
+    approved
+  ) {
+    if (processing.current) return;
+
+    setError("");
+
+    if (typeof onVerifyClaim !== "function") {
+      setError(
+        "Fungsi verifikasi klaim belum tersedia."
+      );
+
+      return;
+    }
+
+    const konfirmasi = window.confirm(
+      approved
+        ? "Yakin ingin menyetujui klaim ini?"
+        : "Yakin ingin menolak klaim ini?"
+    );
+
+    if (!konfirmasi) return;
+
+    processing.current = true;
+
+    setProcessingId(claim.id);
+
+    try {
+      const result = await onVerifyClaim(
+        claim.id,
+        approved
+      );
+
+      if (result === false) {
+        throw new Error(
+          "Verifikasi klaim gagal."
+        );
+      }
+
+    } catch (err) {
+      setError(
+        err.message ||
+          "Gagal memproses klaim."
+      );
+
+    } finally {
+      processing.current = false;
+
+      setProcessingId(null);
+    }
+  }
+
+  return (
+    <section
+      className="ad-panel"
+      style={{ marginTop: 24 }}
+    >
+      <div className="ad-panel-heading">
+        <div>
+          <h2>
+            Pengajuan Klaim ({pending.length})
+          </h2>
+
+          <p>
+            Periksa bukti kepemilikan
+            sebelum menyetujui klaim.
+          </p>
+        </div>
+      </div>
+
+      {error && (
+        <p
+          className="ad-error-message"
+          role="alert"
+        >
+          {error}
+        </p>
+      )}
+
+      {pending.length === 0 ? (
+        <div className="ad-empty">
+          <Icon name="task_alt" />
+
+          <h3>
+            Belum ada klaim menunggu
+          </h3>
+
+          <p>
+            Pengajuan klaim akan muncul di sini.
+          </p>
+        </div>
+      ) : (
+        pending.map((claim) => {
+          const item = barang.find(
+            (b) =>
+              String(b.id) ===
+              String(claim.barangId)
+          );
+
+          const sedangDiproses =
+            processingId === claim.id;
+
+          return (
+            <div
+              className="ad-claim-row"
+              key={claim.id}
+            >
+              <div>
+                <h3>
+                  {item?.nama ||
+                    claim.item_name ||
+                    "Barang"}
+                </h3>
+
+                <p>
+                  Pengaju: {claim.email || "-"}
+                </p>
+
+                <p>
+                  Bukti: {claim.bukti || "-"}
+                </p>
+
+                <small>
+                  {formatTanggal(claim.tanggal)}
+                </small>
+              </div>
+
+              <div className="ad-claim-actions">
+                <button
+                  type="button"
+                  className="ad-danger-button"
+                  disabled={processingId !== null}
+                  onClick={() =>
+                    handleClaim(
+                      claim,
+                      false
+                    )
+                  }
+                >
+                  Tolak
+                </button>
+
+                <button
+                  type="button"
+                  className="ad-primary-button"
+                  disabled={processingId !== null}
+                  onClick={() =>
+                    handleClaim(
+                      claim,
+                      true
+                    )
+                  }
+                >
+                  {sedangDiproses
+                    ? "Memproses..."
+                    : "Setujui"}
+                </button>
+              </div>
+            </div>
+          );
+        })
+      )}
+    </section>
+  );
+}
+
+// ==========================================
 // KOMPONEN UTAMA ADMIN DASHBOARD
 // ==========================================
 
 export default function AdminDashboard({
   user = null,
   pengguna = null,
+
   barang = [],
   klaim = [],
+
+  loading = false,
+
   onNavigate = () => {},
   onLogout = () => {},
+
   onVerifyReport,
   onVerifyClaim,
+
   onUpdateItem,
   onDeleteItem,
+
   onSaveFound,
+  onSaveFoundItem,
+
+  onRefresh,
 }) {
   const admin = user || pengguna;
 
   const [activeMenu, setActiveMenu] =
     useState("dashboard");
-
-  const [search, setSearch] = useState("");
 
   const [selected, setSelected] =
     useState(null);
@@ -753,120 +1080,476 @@ export default function AdminDashboard({
   const [sidebarOpen, setSidebarOpen] =
     useState(false);
 
+  const [error, setError] =
+    useState("");
+
+  const [success, setSuccess] =
+    useState("");
+
+  const saving = useRef(false);
+  const verifying = useRef(false);
+
+  // ========================================
+  // NORMALISASI DATA
+  // ========================================
+
+  const daftarBarang = useMemo(
+    () =>
+      Array.isArray(barang)
+        ? barang
+        : [],
+    [barang]
+  );
+
+  const daftarKlaim = useMemo(
+    () =>
+      Array.isArray(klaim)
+        ? klaim
+        : [],
+    [klaim]
+  );
+
+  // ========================================
+  // STATISTIK LAPORAN
+  // ========================================
+
   const laporanPending = useMemo(
     () =>
-      barang
+      daftarBarang
         .filter(perluVerifikasi)
         .sort(
           (a, b) =>
             new Date(
-              b.tanggalLaporan || b.waktu || 0
+              b.tanggalLaporan ||
+                b.created_at ||
+                b.waktu ||
+                0
             ) -
             new Date(
-              a.tanggalLaporan || a.waktu || 0
+              a.tanggalLaporan ||
+                a.created_at ||
+                a.waktu ||
+                0
             )
         ),
-    [barang]
+    [daftarBarang]
   );
 
-  const klaimPending = klaim.filter(
-    (item) => item.status === "Menunggu"
+  const klaimPending = daftarKlaim.filter(
+    (item) =>
+      item.status === "Menunggu"
   );
 
-  const totalTemuan = barang.filter(
+  const totalTemuan = daftarBarang.filter(
     (item) =>
       item.tipe === "DITEMUKAN" &&
-      [
-        "Ditemukan",
-        "Dalam Verifikasi",
-      ].includes(item.status)
+      item.status === "Ditemukan"
   ).length;
 
-  const totalKembali = barang.filter(
+  const totalKembali = daftarBarang.filter(
     (item) =>
       item.tipe === "DITEMUKAN" &&
       item.status === "Dikembalikan"
   ).length;
 
-  const dataPengguna = useMemo(() => {
-    const map = new Map();
-
-    barang.forEach((item) => {
-      if (!item.pelapor) return;
-
-      const email = item.pelapor;
-
-      if (!map.has(email)) {
-        map.set(email, {
-          nama: namaPelapor(item),
-          email,
-          jumlah: 0,
-        });
-      }
-
-      map.get(email).jumlah += 1;
-    });
-
-    return Array.from(map.values());
-  }, [barang]);
-
-  const hasilPencarian = barang.filter(
-    (item) =>
-      [
-        item.nama,
-        item.kategori,
-        item.lokasi,
-        item.pelapor,
-        formatId(item),
-        item.status,
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(search.toLowerCase())
-  );
+  // ========================================
+  // NAVIGASI MENU
+  // ========================================
 
   function pindahMenu(menu) {
     setSidebarOpen(false);
-    setSearch("");
 
-    
+    setSelected(null);
+
+    setError("");
+
+    setSuccess("");
 
     setActiveMenu(menu);
   }
 
   function lihatDetail(item) {
     setSelected(null);
-    onNavigate(`detail/${item.id}`);
+
+    onNavigate(
+      `detail/${item.id}`
+    );
   }
+
+  // ========================================
+  // VERIFIKASI LAPORAN
+  // ========================================
+
+  async function handleVerifyReport(
+    laporanId,
+    approved
+  ) {
+    if (admin?.role !== "admin") {
+      throw new Error(
+        "Akses admin diperlukan."
+      );
+    }
+
+    if (verifying.current) {
+      throw new Error(
+        "Verifikasi sedang diproses."
+      );
+    }
+
+    if (typeof approved !== "boolean") {
+      throw new Error(
+        "Keputusan verifikasi tidak valid."
+      );
+    }
+
+    if (
+      typeof onVerifyReport !== "function"
+    ) {
+      throw new Error(
+        "Fungsi verifikasi laporan belum tersedia."
+      );
+    }
+
+    const id =
+      typeof laporanId === "object" &&
+      laporanId !== null
+        ? laporanId.id ?? laporanId.apiId
+        : laporanId;
+
+    const target = daftarBarang.find(
+      (item) =>
+        item.tipe === "HILANG" &&
+        (
+          String(item.id) === String(id) ||
+          String(item.apiId) === String(id)
+        )
+    );
+
+    if (!target) {
+      throw new Error(
+        "Laporan kehilangan tidak ditemukan."
+      );
+    }
+
+    if (!perluVerifikasi(target)) {
+      throw new Error(
+        "Laporan sudah diverifikasi."
+      );
+    }
+
+    verifying.current = true;
+
+    setError("");
+    setSuccess("");
+
+    try {
+      const result = await onVerifyReport(
+        target.id,
+        approved
+      );
+
+      if (result === false) {
+        throw new Error(
+          "Verifikasi laporan gagal."
+        );
+      }
+
+      setSuccess(
+        approved
+          ? "Laporan berhasil disetujui."
+          : "Laporan berhasil ditolak."
+      );
+
+      return true;
+
+    } catch (err) {
+      setError(
+        err.message ||
+          "Verifikasi laporan gagal."
+      );
+
+      throw err;
+
+    } finally {
+      verifying.current = false;
+    }
+  }
+
+  // ========================================
+  // SIMPAN BARANG TEMUAN
+  // ========================================
+
+  async function handleSaveFound(input) {
+    if (admin?.role !== "admin") {
+      throw new Error(
+        "Akses admin diperlukan."
+      );
+    }
+
+    if (saving.current) {
+      throw new Error(
+        "Data sedang disimpan."
+      );
+    }
+
+    // Mendukung nama prop App.jsx terbaru
+    // serta kompatibilitas dengan versi lama.
+
+    const saveFunction =
+      onSaveFoundItem || onSaveFound;
+
+    if (
+      typeof saveFunction !== "function"
+    ) {
+      throw new Error(
+        "Fungsi penyimpanan barang belum tersedia."
+      );
+    }
+
+    if (
+      !input ||
+      typeof input !== "object"
+    ) {
+      throw new Error(
+        "Data barang tidak valid."
+      );
+    }
+
+    saving.current = true;
+
+    setError("");
+    setSuccess("");
+
+    try {
+      const result = await saveFunction({
+        ...input,
+
+        tipe: "DITEMUKAN",
+      });
+
+      if (
+        result === false ||
+        result == null
+      ) {
+        throw new Error(
+          "Barang gagal disimpan."
+        );
+      }
+
+      setSuccess(
+        "Barang temuan berhasil disimpan."
+      );
+
+      return result;
+
+    } catch (err) {
+      setError(
+        err.message ||
+          "Gagal menyimpan barang temuan."
+      );
+
+      throw err;
+
+    } finally {
+      saving.current = false;
+    }
+  }
+
+  // ========================================
+  // UPDATE BARANG
+  // ========================================
+
+  async function handleUpdateItem(
+    ...args
+  ) {
+    if (admin?.role !== "admin") {
+      throw new Error(
+        "Akses admin diperlukan."
+      );
+    }
+
+    if (
+      typeof onUpdateItem !== "function"
+    ) {
+      throw new Error(
+        "Fungsi edit barang belum dihubungkan dengan API."
+      );
+    }
+
+    setError("");
+    setSuccess("");
+
+    try {
+      const result = await onUpdateItem(
+        ...args
+      );
+
+      if (result === false) {
+        return false;
+      }
+
+      setSuccess(
+        "Data barang berhasil diperbarui."
+      );
+
+      return result;
+
+    } catch (err) {
+      setError(
+        err.message ||
+          "Gagal memperbarui barang."
+      );
+
+      throw err;
+    }
+  }
+
+  // ========================================
+  // HAPUS / ARSIPKAN BARANG
+  // ========================================
+
+  async function handleDeleteItem(
+    itemOrId
+  ) {
+    if (admin?.role !== "admin") {
+      throw new Error(
+        "Akses admin diperlukan."
+      );
+    }
+
+    if (
+      typeof onDeleteItem !== "function"
+    ) {
+      throw new Error(
+        "Fungsi penghapusan barang belum tersedia."
+      );
+    }
+
+    const id =
+      typeof itemOrId === "object" &&
+      itemOrId !== null
+        ? itemOrId.id
+        : itemOrId;
+
+    const target = daftarBarang.find(
+      (item) =>
+        item.tipe === "DITEMUKAN" &&
+        (
+          String(item.id) === String(id) ||
+          String(item.apiId) === String(id)
+        )
+    );
+
+    if (!target) {
+      throw new Error(
+        "Barang temuan tidak ditemukan."
+      );
+    }
+
+    setError("");
+    setSuccess("");
+
+    try {
+      const result = await onDeleteItem(
+        target.id
+      );
+
+      if (result === false) {
+        return false;
+      }
+
+      setSuccess(
+        "Barang berhasil diarsipkan."
+      );
+
+      return result;
+
+    } catch (err) {
+      setError(
+        err.message ||
+          "Gagal mengarsipkan barang."
+      );
+
+      throw err;
+    }
+  }
+
+  // ========================================
+  // REFRESH DATA
+  // ========================================
+
+  async function handleRefresh() {
+    if (typeof onRefresh !== "function") {
+      return;
+    }
+
+    setError("");
+    setSuccess("");
+
+    try {
+      await onRefresh();
+
+    } catch (err) {
+      setError(
+        err.message ||
+          "Gagal memuat ulang data."
+      );
+    }
+  }
+
+  // ========================================
+  // JUDUL HALAMAN
+  // ========================================
 
   const headings = {
     dashboard: {
       title: "Dashboard Admin",
+
       subtitle:
         "Ringkasan laporan dan barang temuan.",
     },
+
     verifikasi: {
       title: "Verifikasi Laporan",
+
       subtitle:
         "Tinjau laporan dan pengajuan klaim pengguna.",
     },
+
+    input: {
+      title: "Input Barang Temuan",
+
+      subtitle:
+        "Tambahkan barang yang ditemukan di lingkungan kampus.",
+    },
+
     barang: {
       title: "Data Barang",
+
       subtitle:
         "Kelola seluruh laporan barang hilang dan ditemukan.",
     },
+
     pengguna: {
       title: "Data Pengguna",
+
       subtitle:
         "Daftar pengguna yang telah membuat laporan.",
     },
   };
 
+  // ========================================
+  // VALIDASI AKSES ADMIN
+  // ========================================
+
   if (admin?.role !== "admin") {
     return (
       <div className="ad-access-denied">
         <Icon name="lock" />
-        <h2>Akses Admin Diperlukan</h2>
+
+        <h2>
+          Akses Admin Diperlukan
+        </h2>
 
         <p>
           Silakan masuk menggunakan akun admin.
@@ -874,7 +1557,9 @@ export default function AdminDashboard({
 
         <button
           className="ad-primary-button"
-          onClick={() => onNavigate("masuk")}
+          onClick={() =>
+            onNavigate("masuk")
+          }
         >
           Masuk
         </button>
@@ -882,29 +1567,80 @@ export default function AdminDashboard({
     );
   }
 
+  const selectedItem = selected
+    ? daftarBarang.find(
+        (item) =>
+          item.id === selected.id
+      )
+    : null;
+
+  // ========================================
+  // TAMPILAN UTAMA
+  // ========================================
+
   return (
     <div className="ad-shell">
-  <style>{`
-    /* FINDIT_HIDE_ADMIN_TOP_NAV */
+      <style>{`
+        body:has(.ad-shell) header.site-header,
+        body:has(.ad-shell) header.findit-main-header,
+        body:has(.ad-shell) footer.site-footer {
+          display: none !important;
+        }
 
-    body:has(.ad-shell) header.site-header,
-    body:has(.ad-shell) header.findit-main-header,
-    body:has(.ad-shell) footer.site-footer {
-      display: none !important;
-    }
+        .ad-shell:has(.vl-page) .ad-header {
+          display: none !important;
+        }
 
-    /* Hindari judul ganda di halaman Verifikasi Laporan */
-    .ad-shell:has(.vl-page) .ad-header {
-      display: none !important;
-    }
+        body:has(.ad-shell) {
+          margin: 0 !important;
+          padding: 0 !important;
+        }
 
-    body:has(.ad-shell) {
-      margin: 0 !important;
-      padding: 0 !important;
-    }
-  `}</style>
+        .ad-success-message {
+          padding: 14px 16px;
+          margin-bottom: 18px;
+          border-radius: 8px;
+          color: #166534;
+          background: #dcfce7;
+          border: 1px solid #bbf7d0;
+          font-size: 14px;
+        }
 
-      {/* SIDEBAR */}
+        .ad-global-error {
+          padding: 14px 16px;
+          margin-bottom: 18px;
+          border-radius: 8px;
+          color: #b91c1c;
+          background: #fef2f2;
+          border: 1px solid #fecaca;
+          font-size: 14px;
+        }
+
+        .ad-loading-message {
+          padding: 12px 16px;
+          margin-bottom: 18px;
+          border-radius: 8px;
+          background: #eff6ff;
+          color: #1d4ed8;
+          font-size: 14px;
+        }
+
+        .ad-refresh-actions {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex-wrap: wrap;
+        }
+
+        .ad-shell button:disabled {
+          cursor: not-allowed;
+          opacity: 0.65;
+        }
+      `}</style>
+
+      {/* ==================================
+          SIDEBAR
+      ================================== */}
 
       {sidebarOpen && (
         <div
@@ -917,7 +1653,9 @@ export default function AdminDashboard({
 
       <aside
         className={`ad-sidebar ${
-          sidebarOpen ? "ad-sidebar-open" : ""
+          sidebarOpen
+            ? "ad-sidebar-open"
+            : ""
         }`}
       >
         <div>
@@ -938,11 +1676,13 @@ export default function AdminDashboard({
               <button
                 key={menu.id}
                 type="button"
+
                 className={`ad-menu-item ${
                   activeMenu === menu.id
                     ? "ad-menu-active"
                     : ""
                 }`}
+
                 onClick={() =>
                   pindahMenu(menu.id)
                 }
@@ -962,6 +1702,8 @@ export default function AdminDashboard({
           </nav>
         </div>
 
+        {/* PROFIL ADMIN */}
+
         <div className="ad-profile-card">
           <div className="ad-avatar">
             <Icon name="person" />
@@ -969,10 +1711,14 @@ export default function AdminDashboard({
 
           <div className="ad-profile-text">
             <strong>
-              {admin?.nama || "Admin FindIt"}
+              {admin?.nama ||
+                admin?.name ||
+                "Admin FindIt"}
             </strong>
 
-            <span>Petugas Pengelola</span>
+            <span>
+              Petugas Pengelola
+            </span>
           </div>
 
           <button
@@ -987,7 +1733,9 @@ export default function AdminDashboard({
         </div>
       </aside>
 
-      {/* KONTEN UTAMA */}
+      {/* ==================================
+          KONTEN UTAMA
+      ================================== */}
 
       <main className="ad-main">
         <div className="ad-content">
@@ -999,9 +1747,11 @@ export default function AdminDashboard({
               <button
                 type="button"
                 className="ad-mobile-toggle"
+
                 onClick={() =>
                   setSidebarOpen(true)
                 }
+
                 aria-label="Buka menu"
               >
                 <Icon name="menu" />
@@ -1021,26 +1771,89 @@ export default function AdminDashboard({
               </div>
             </div>
 
-            <button
-              type="button"
-              className="ad-primary-button"
-              onClick={() =>
-                pindahMenu("input")
-              }
-            >
-              <Icon name="add" />
-              Input Barang Temuan
-            </button>
+            <div className="ad-refresh-actions">
+              {typeof onRefresh === "function" && (
+                <button
+                  type="button"
+                  className="ad-outline-button"
+                  disabled={loading}
+                  onClick={handleRefresh}
+                  title="Muat ulang data"
+                >
+                  <Icon name="refresh" />
+
+                  {loading
+                    ? "Memuat..."
+                    : "Refresh"}
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="ad-primary-button"
+
+                onClick={() =>
+                  pindahMenu("input")
+                }
+              >
+                <Icon name="add" />
+
+                Input Barang Temuan
+              </button>
+            </div>
           </header>
 
-          {/* DASHBOARD */}
+          {/* PESAN ERROR */}
+
+          {error && (
+            <div
+              className="ad-global-error"
+              role="alert"
+            >
+              <Icon name="error" />
+
+              {" "}
+
+              {error}
+            </div>
+          )}
+
+          {/* PESAN BERHASIL */}
+
+          {success && (
+            <div
+              className="ad-success-message"
+              role="status"
+            >
+              <Icon name="check_circle" />
+
+              {" "}
+
+              {success}
+            </div>
+          )}
+
+          {/* LOADING DATA */}
+
+          {loading && (
+            <div
+              className="ad-loading-message"
+              role="status"
+            >
+              Memuat data dari database...
+            </div>
+          )}
+
+          {/* ==================================
+              DASHBOARD
+          ================================== */}
 
           {activeMenu === "dashboard" && (
             <>
               <div className="ad-stats-grid">
                 <StatCard
                   title="Total Laporan"
-                  value={barang.length}
+                  value={daftarBarang.length}
                   description="Seluruh laporan masuk"
                   icon="description"
                   color="neutral"
@@ -1071,12 +1884,16 @@ export default function AdminDashboard({
                 />
               </div>
 
-              <WeeklyChart barang={barang} />
+              <WeeklyChart
+                barang={daftarBarang}
+              />
 
               <section className="ad-panel">
                 <div className="ad-panel-heading">
                   <div>
-                    <h2>Perlu Diverifikasi</h2>
+                    <h2>
+                      Perlu Diverifikasi
+                    </h2>
 
                     <p>
                       Daftar laporan terbaru
@@ -1088,6 +1905,7 @@ export default function AdminDashboard({
                   <button
                     className="ad-text-button"
                     type="button"
+
                     onClick={() =>
                       pindahMenu("verifikasi")
                     }
@@ -1105,126 +1923,123 @@ export default function AdminDashboard({
             </>
           )}
 
-                    {/* VERIFIKASI LAPORAN */}
+          {/* ==================================
+              VERIFIKASI LAPORAN
+          ================================== */}
 
           {activeMenu === "verifikasi" && (
             <>
               <VerifikasiLaporan
-                barang={barang}
+                barang={daftarBarang}
+
                 onNavigate={onNavigate}
-                onVerifyReport={onVerifyReport}
-                onDashboard={() => setActiveMenu("dashboard")}
+
+                onVerifyReport={
+                  handleVerifyReport
+                }
+
+                onDashboard={() =>
+                  pindahMenu("dashboard")
+                }
               />
 
-              <section className="ad-panel" style={{ marginTop: 24 }}>
-                <div className="ad-panel-heading">
-                  <div>
-                    <h2>
-                      Pengajuan Klaim ({
-                        klaim.filter((item) => item.status === "Menunggu").length
-                      })
-                    </h2>
-                    <p>
-                      Periksa bukti kepemilikan sebelum menyetujui klaim.
-                    </p>
-                  </div>
-                </div>
-
-                {klaim.filter((item) => item.status === "Menunggu").length === 0 ? (
-                  <div className="ad-empty">
-                    <h3>Belum ada klaim menunggu</h3>
-                    <p>Pengajuan klaim akan muncul di sini.</p>
-                  </div>
-                ) : (
-                  klaim
-                    .filter((item) => item.status === "Menunggu")
-                    .map((claim) => (
-                      <div className="ad-claim-row" key={claim.id}>
-                        <div>
-                          <h3>
-                            {barang.find((b) => b.id === claim.barangId)?.nama ||
-                              "Barang"}
-                          </h3>
-                          <p>Pengaju: {claim.email}</p>
-                          <p>Bukti: {claim.bukti}</p>
-                        </div>
-
-                        <div className="ad-claim-actions">
-                          <button
-                            type="button"
-                            className="ad-danger-button"
-                            onClick={() => onVerifyClaim?.(claim.id, false)}
-                          >
-                            Tolak
-                          </button>
-                          <button
-                            type="button"
-                            className="ad-primary-button"
-                            onClick={() => onVerifyClaim?.(claim.id, true)}
-                          >
-                            Setujui
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                )}
-              </section>
+              <ClaimList
+                barang={daftarBarang}
+                klaim={daftarKlaim}
+                onVerifyClaim={onVerifyClaim}
+              />
             </>
           )}
-{/* INPUT BARANG TEMUAN */}
 
-{activeMenu === "input" && (
-  <InputBarangTemuan
-    user={admin}
-    onSave={onSaveFound}
-    onDashboard={() => pindahMenu("dashboard")}
-    onDataBarang={() => pindahMenu("barang")}
-  />
-)}
+          {/* ==================================
+              INPUT BARANG TEMUAN
+          ================================== */}
 
-{/* DATA BARANG */}
+          {activeMenu === "input" && (
+            <InputBarangTemuan
+              user={admin}
 
-{activeMenu === "barang" && (
-  <DataBarang
-    barang={barang}
-    klaim={klaim}
-    onInputBarang={() => pindahMenu("input")}
-    onDetail={(item) => onNavigate(`detail/${item.id}`)}
-    onUpdateItem={onUpdateItem}
-    onDeleteItem={onDeleteItem}
-  />
-)}
-          {/* DATA PENGGUNA */}
+              onSave={handleSaveFound}
+
+              onDashboard={() =>
+                pindahMenu("dashboard")
+              }
+
+              onDataBarang={() =>
+                pindahMenu("barang")
+              }
+            />
+          )}
+
+          {/* ==================================
+              DATA BARANG
+          ================================== */}
+
+          {activeMenu === "barang" && (
+            <DataBarang
+              barang={daftarBarang}
+
+              klaim={daftarKlaim}
+
+              onInputBarang={() =>
+                pindahMenu("input")
+              }
+
+              onDetail={(item) =>
+                onNavigate(
+                  `detail/${item.id}`
+                )
+              }
+
+              onUpdateItem={
+                handleUpdateItem
+              }
+
+              onDeleteItem={
+                handleDeleteItem
+              }
+            />
+          )}
+
+          {/* ==================================
+              DATA PENGGUNA
+          ================================== */}
 
           {activeMenu === "pengguna" && (
             <DataPengguna
-              barang={barang}
+              barang={daftarBarang}
+
               admin={admin}
-              onDashboard={() => pindahMenu("dashboard")}
+
+              onDashboard={() =>
+                pindahMenu("dashboard")
+              }
             />
           )}
         </div>
       </main>
 
-      {/* MODAL */}
+      {/* ==================================
+          MODAL TINJAU LAPORAN
+      ================================== */}
 
-      {selected && (
+      {selectedItem && (
         <ReviewModal
-          key={selected.id}
-          item={selected}
-          onClose={() => setSelected(null)}
-          onVerify={onVerifyReport}
+          key={selectedItem.id}
+
+          item={selectedItem}
+
+          onClose={() =>
+            setSelected(null)
+          }
+
+          onVerify={
+            handleVerifyReport
+          }
+
           onDetail={lihatDetail}
         />
       )}
     </div>
   );
 }
-
-
-
-
-
-
-
-

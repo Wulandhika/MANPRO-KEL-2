@@ -1,124 +1,25 @@
+
+import { useEffect, useRef, useState } from "react";
+
 import AdminDashboard from "./AdminDashboard.jsx";
-
-import { useEffect, useState } from "react";
-
 import AuthPage from "./components/AuthPage.jsx";
 import UserHome from "./UserHome.jsx";
 import CariBarang from "./CariBarang.jsx";
 import LaporHilang from "./LaporHilang.jsx";
-import ProsesAnalisis from "./ProsesAnalisis.jsx";
+
+import {
+  requestApi,
+  requireRows,
+  mapItem,
+  mapReport,
+  mapClaim,
+  payloadLaporan,
+  verifyReport,
+} from "./finditApi.js";
 
 // ========================================
-// DATA CONTOH FINDIT
+// KONSTANTA
 // ========================================
-
-const FOTO = {
-  tumbler:
-    "https://images.unsplash.com/photo-1602143407151-7111542de6e8?auto=format&fit=crop&w=900&q=80",
-  kunci:
-    "https://images.unsplash.com/photo-1517524008697-84bbe3c3fd98?auto=format&fit=crop&w=900&q=80",
-  ipad:
-    "https://images.unsplash.com/photo-1544244015-0df4b3ffc6b0?auto=format&fit=crop&w=900&q=80",
-  dompet:
-    "https://images.unsplash.com/photo-1622560480605-d83c853bc5c3?auto=format&fit=crop&w=900&q=80",
-  earbuds:
-    "https://images.unsplash.com/photo-1606220945770-b5b6c2c55bf1?auto=format&fit=crop&w=900&q=80",
-  hoodie:
-    "https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=900&q=80",
-};
-
-const DATA_AWAL = [
-  {
-    id: "demo-1",
-    tipe: "DITEMUKAN",
-    nama: "Tumbler Hydro Flask 32oz Biru Dongker",
-    kategori: "Botol Minum",
-    merek: "Hydro Flask",
-    warna: "Biru Dongker",
-    lokasi: "Perpustakaan Pusat Lt. 2",
-    waktu: "2026-11-23T11:20",
-    ciri: "Tumbler biru dongker dengan tutup hitam",
-    tempat: "Pos Satpam Utama",
-    gambar: FOTO.tumbler,
-    pelapor: "demo-sistem",
-    status: "Ditemukan",
-  },
-  {
-    id: "demo-2",
-    tipe: "DITEMUKAN",
-    nama: "Kunci Motor Honda Vario Gantungan Cokelat",
-    kategori: "Kunci",
-    merek: "Honda",
-    warna: "Hitam",
-    lokasi: "Parkir Gedung Fasilkom",
-    waktu: "2026-11-23T09:15",
-    ciri: "Kunci Honda Vario dengan gantungan kulit cokelat",
-    tempat: "Pos Keamanan Fasilkom",
-    gambar: FOTO.kunci,
-    pelapor: "demo-sistem",
-    status: "Ditemukan",
-  },
-  {
-    id: "demo-3",
-    tipe: "DITEMUKAN",
-    nama: "iPad Air 5 Space Grey + Apple Pencil",
-    kategori: "Elektronik",
-    merek: "Apple",
-    warna: "Abu-abu",
-    lokasi: "Gedung Kuliah Bersama R.304",
-    waktu: "2026-11-23T08:00",
-    ciri: "iPad abu-abu dengan pensil putih",
-    tempat: "Sekretariat GKB Lt. 1",
-    gambar: FOTO.ipad,
-    pelapor: "demo-sistem",
-    status: "Ditemukan",
-  },
-  {
-    id: "demo-4",
-    tipe: "DITEMUKAN",
-    nama: "Dompet Kulit Hitam Ada KTM",
-    kategori: "Aksesori",
-    merek: "",
-    warna: "Hitam",
-    lokasi: "Kantin Pusat Halal",
-    waktu: "2026-11-22T17:30",
-    ciri: "Dompet kulit hitam dengan beberapa kartu",
-    tempat: "Pos Pengelola Kantin",
-    gambar: FOTO.dompet,
-    pelapor: "demo-sistem",
-    status: "Ditemukan",
-  },
-  {
-    id: "demo-5",
-    tipe: "DITEMUKAN",
-    nama: "Earbuds Sony WF-1000XM4 Hitam",
-    kategori: "Elektronik",
-    merek: "Sony",
-    warna: "Hitam",
-    lokasi: "Gazebo Rektorat",
-    waktu: "2026-11-22T14:10",
-    ciri: "Earbuds Sony hitam dengan kotak pengisian",
-    tempat: "Pos Pamdal Rektorat",
-    gambar: FOTO.earbuds,
-    pelapor: "demo-sistem",
-    status: "Ditemukan",
-  },
-  {
-    id: "demo-6",
-    tipe: "DITEMUKAN",
-    nama: "Jaket Hoodie Uniqlo Abu-abu Ukuran L",
-    kategori: "Pakaian",
-    merek: "Uniqlo",
-    warna: "Abu-abu",
-    lokasi: "Lapangan Basket Utama",
-    waktu: "2026-11-22T12:45",
-    ciri: "Hoodie abu-abu ukuran L dengan resleting depan",
-    tempat: "Pos UKM Olahraga",
-    gambar: FOTO.hoodie,
-    pelapor: "demo-sistem",
-    status: "Ditemukan",
-  },
-];
 
 const KATEGORI = [
   "Elektronik",
@@ -132,17 +33,65 @@ const KATEGORI = [
   "Lainnya",
 ];
 
+const SESSION_KEY = "findit_user_api_v2";
+
+const ADMIN_ROUTES = [
+  "admin",
+  "admin-dashboard",
+  "data-barang",
+  "data-pengguna",
+  "input-barang-temuan",
+  "verifikasi-laporan",
+];
+
+const STATUS_TIDAK_AKTIF = [
+  "Ditolak",
+  "Ditutup",
+  "Dikembalikan",
+  "Dibatalkan",
+  "Selesai",
+  "Diarsipkan",
+];
+
+function dataKosong(token = null) {
+  return {
+    token,
+    items: [],
+    reports: [],
+    claims: [],
+    recommendations: [],
+    errors: {},
+    loading: false,
+  };
+}
+
 // ========================================
 // FUNGSI BANTU
 // ========================================
 
-const bersih = (teks) =>
-  String(teks ?? "").trim().toLowerCase();
-
 function formatWaktu(value) {
   if (!value) return "-";
 
-  const date = new Date(value);
+  const text = String(value);
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const date = new Date(`${text}T00:00:00+07:00`);
+
+    if (Number.isNaN(date.getTime())) {
+      return "-";
+    }
+
+    return date.toLocaleDateString("id-ID", {
+      dateStyle: "medium",
+      timeZone: "Asia/Jakarta",
+    });
+  }
+
+  const date = new Date(
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(text)
+      ? `${text}+07:00`
+      : text
+  );
 
   if (Number.isNaN(date.getTime())) {
     return "-";
@@ -151,70 +100,72 @@ function formatWaktu(value) {
   return date.toLocaleString("id-ID", {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone: "Asia/Jakarta",
   });
 }
 
-function baca(key, fallback, store) {
+function bacaSesi() {
   try {
-    return JSON.parse(store.getItem(key)) ?? fallback;
+    const sesi = JSON.parse(
+      sessionStorage.getItem(SESSION_KEY)
+    );
+
+    return sesi?.token ? sesi : null;
   } catch {
-    return fallback;
+    return null;
   }
 }
 
-// ========================================
-// SIMULASI PENCOCOKAN BARANG
-// ========================================
+function normalisasiUser(user, token) {
+  return {
+    ...user,
+    nama: user.name,
+    nomorInduk: user.nim_nip,
+    token,
+  };
+}
 
-function skorKemiripan(a, b) {
-  let skor = 0;
-
-  if (bersih(a.kategori) === bersih(b.kategori)) {
-    skor += 35;
-  }
-
-  if (
-    a.merek &&
-    b.merek &&
-    bersih(a.merek) === bersih(b.merek)
-  ) {
-    skor += 20;
-  }
-
-  if (
-    a.warna &&
-    b.warna &&
-    bersih(a.warna) === bersih(b.warna)
-  ) {
-    skor += 20;
-  }
-
-  if (bersih(a.lokasi) === bersih(b.lokasi)) {
-    skor += 5;
-  }
-
-  const kata = (text) =>
-    new Set(
-      bersih(text)
-        .split(/[^\p{L}\p{N}]+/u)
-        .filter((x) => x.length > 2)
-    );
-
-  const aKata = kata(`${a.nama} ${a.ciri}`);
-  const bKata = kata(`${b.nama} ${b.ciri}`);
-
-  const jumlahSama = [...aKata].filter((x) =>
-    bKata.has(x)
-  ).length;
-
-  return Math.min(
-    100,
-    skor + Math.min(20, jumlahSama * 4)
+function milikPengguna(item, pengguna) {
+  return Boolean(
+    pengguna &&
+    item &&
+    item.milikSaya === true
   );
 }
 
+function laporanAktif(item) {
+  return Boolean(
+    item &&
+    item.tipe === "HILANG" &&
+    item.verification_status !== "rejected" &&
+    !STATUS_TIDAK_AKTIF.includes(item.status)
+  );
+}
+
+function gabungkanHasil(row, result) {
+  return {
+    user_name:
+      row.user_name ||
+      row.namaPelapor,
+
+    user_email:
+      row.user_email ||
+      row.pelapor,
+
+    private_description:
+      row.private_description ??
+      row.ciriKhususRahasia,
+
+    finder_name:
+      row.finder_name ??
+      row.namaPenemu,
+
+    ...result,
+  };
+}
+
 // ========================================
-// ICON DAN JUDUL
+// KOMPONEN UMUM
 // ========================================
 
 function Icon({ name }) {
@@ -238,6 +189,41 @@ function Judul({ label, title, description }) {
   );
 }
 
+function Loading({ pesan = "Memuat data..." }) {
+  return (
+    <div
+      className="container page"
+      style={{
+        minHeight: "60vh",
+        display: "grid",
+        placeItems: "center",
+      }}
+    >
+      <p role="status">{pesan}</p>
+    </div>
+  );
+}
+
+function PesanError({ pesan, ulang }) {
+  if (!pesan) return null;
+
+  return (
+    <div className="notice" role="alert">
+      <p>{pesan}</p>
+
+      {ulang && (
+        <button
+          type="button"
+          className="btn btn-outline btn-small"
+          onClick={ulang}
+        >
+          Coba Lagi
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ========================================
 // KARTU BARANG
 // ========================================
@@ -247,24 +233,20 @@ function BarangCard({ item, pergi }) {
     <article className="item-card">
       <div className="item-photo">
         <img
-          src={item.gambar || FOTO.dompet}
+          src={item.gambar || undefined}
           alt={item.nama}
           loading="lazy"
         />
 
-        <span
-          className={`status ${
-            item.status === "Dalam Verifikasi"
-              ? "warning"
-              : ""
-          }`}
-        >
+        <span className="status">
           {item.status}
         </span>
       </div>
 
       <div className="item-info">
-        <h3 title={item.nama}>{item.nama}</h3>
+        <h3 title={item.nama}>
+          {item.nama}
+        </h3>
 
         <p>
           <Icon name="location_on" />
@@ -297,15 +279,15 @@ function BarangCard({ item, pergi }) {
 // BERANDA AWAL
 // ========================================
 
-function Beranda({ barang, pergi, cari }) {
+function Beranda({ barang, pergi, cari, pengguna }) {
   const [teks, setTeks] = useState("");
   const [fotoAda, setFotoAda] = useState(true);
 
   const terbaru = barang
     .filter(
-      (b) =>
-        b.tipe === "DITEMUKAN" &&
-        b.status !== "Dikembalikan"
+      (item) =>
+        item.tipe === "DITEMUKAN" &&
+        item.status === "Ditemukan"
     )
     .slice(0, 6);
 
@@ -313,12 +295,12 @@ function Beranda({ barang, pergi, cari }) {
     [
       "post_add",
       "Lapor",
-      "Isi ciri, foto, waktu dan lokasi barang yang hilang atau ditemukan.",
+      "Isi ciri, waktu, dan lokasi barang yang hilang atau ditemukan.",
     ],
     [
       "psychology",
       "Analisis Ciri",
-      "Sistem membandingkan jenis, warna, merek dan deskripsi.",
+      "Sistem membandingkan jenis, warna, merek, dan deskripsi.",
     ],
     [
       "radar",
@@ -348,8 +330,7 @@ function Beranda({ barang, pergi, cari }) {
 
         {!fotoAda && (
           <p className="hero-error">
-            Foto UMY tidak ditemukan.
-            Periksa frontend/public/umy.jpg.
+            Foto kampus belum tersedia.
           </p>
         )}
 
@@ -360,10 +341,9 @@ function Beranda({ barang, pergi, cari }) {
           </h1>
 
           <p>
-            Satu tempat terpusat untuk melapor
-            dan mencari barang hilang di kampus,
-            dibantu rekomendasi pencocokan
-            berdasarkan ciri-ciri barang.
+            Satu tempat terpusat untuk melapor dan
+            mencari barang hilang di kampus, dibantu
+            rekomendasi pencocokan berdasarkan ciri barang.
           </p>
 
           <div className="hero-actions">
@@ -397,7 +377,7 @@ function Beranda({ barang, pergi, cari }) {
               aria-label="Cari barang"
               value={teks}
               onChange={(e) => setTeks(e.target.value)}
-              placeholder="Cari berdasarkan ciri: jenis, warna, merek..."
+              placeholder="Cari berdasarkan jenis, warna, merek..."
             />
 
             <button
@@ -434,6 +414,7 @@ function Beranda({ barang, pergi, cari }) {
         <div className="container">
           <div className="section-heading center">
             <h2>Cara Kerja</h2>
+
             <p>
               Empat langkah sederhana untuk membantu
               barang kembali kepada pemiliknya.
@@ -448,9 +429,11 @@ function Beranda({ barang, pergi, cari }) {
                 </span>
 
                 <small>LANGKAH 0{i + 1}</small>
+
                 <h3>
                   {i + 1}. {judul}
                 </h3>
+
                 <p>{deskripsi}</p>
               </article>
             ))}
@@ -463,7 +446,7 @@ function Beranda({ barang, pergi, cari }) {
           <div className="section-heading row-heading">
             <div>
               <span className="eyebrow green">
-                â— PEMBARUAN BARANG
+                ● PEMBARUAN BARANG
               </span>
 
               <h2>Barang Terbaru Ditemukan</h2>
@@ -478,19 +461,30 @@ function Beranda({ barang, pergi, cari }) {
               className="link-button"
               onClick={() => cari("")}
             >
-              Lihat Semua Temuan â†’
+              Lihat Semua Temuan →
             </button>
           </div>
 
-          <div className="card-grid">
-            {terbaru.map((b) => (
-              <BarangCard
-                key={b.id}
-                item={b}
-                pergi={pergi}
-              />
-            ))}
-          </div>
+          {!pengguna ? (
+            <div className="notice">
+              Silakan masuk untuk melihat katalog
+              barang temuan.
+            </div>
+          ) : terbaru.length ? (
+            <div className="card-grid">
+              {terbaru.map((item) => (
+                <BarangCard
+                  key={item.id}
+                  item={item}
+                  pergi={pergi}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="empty">
+              Belum ada barang temuan yang ditampilkan.
+            </div>
+          )}
         </div>
       </section>
 
@@ -507,10 +501,9 @@ function Beranda({ barang, pergi, cari }) {
             </h2>
 
             <p>
-              FindIt membandingkan laporan hilang dan
-              ditemukan. Skor kecocokan saat ini masih
-              simulasi frontend, bukan AI/NLP sungguhan.
-              Klaim tetap diperiksa admin.
+              FindIt menggunakan pencocokan teks dan
+              atribut barang. Hasil rekomendasi tetap
+              memerlukan verifikasi kepemilikan oleh admin.
             </p>
 
             <div className="feature-grid">
@@ -519,6 +512,7 @@ function Beranda({ barang, pergi, cari }) {
 
                 <span>
                   <strong>Verifikasi Kepemilikan</strong>
+
                   <small>
                     Petugas memeriksa bukti klaim
                     sebelum barang diserahkan.
@@ -531,9 +525,10 @@ function Beranda({ barang, pergi, cari }) {
 
                 <span>
                   <strong>Privasi Pengguna</strong>
+
                   <small>
-                    Jangan masukkan data pribadi asli
-                    dalam prototype.
+                    Gunakan akun resmi kampus dan
+                    jangan bagikan password.
                   </small>
                 </span>
               </div>
@@ -568,136 +563,112 @@ function Beranda({ barang, pergi, cari }) {
 }
 
 // ========================================
-// PENGOLAHAN FOTO
+// FORM LAPOR BARANG DITEMUKAN
 // ========================================
 
-function prosesFoto(file) {
-  if (!file || !file.size) {
-    return Promise.resolve("");
-  }
+function FormLaporan({ pengguna, simpan, pergi }) {
+  const [memproses, setMemproses] = useState(false);
+  const [error, setError] = useState("");
+  const [foto, setFoto] = useState(null);
 
-  if (
-    ![
+  const terkunci = useRef(false);
+
+  const sekarang = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  })
+    .format(new Date())
+    .replace(" ", "T");
+
+  function pilihFoto(e) {
+    const file = e.target.files?.[0];
+
+    if (!file) {
+      setFoto(null);
+      return;
+    }
+
+    const allowed = [
       "image/jpeg",
       "image/png",
       "image/webp",
-    ].includes(file.type)
-  ) {
-    return Promise.reject(
-      new Error("Foto harus JPG, PNG, atau WebP.")
-    );
+    ];
+
+    if (!allowed.includes(file.type)) {
+      setError(
+        "Gunakan foto berformat JPG, PNG, atau WebP."
+      );
+
+      setFoto(null);
+      e.target.value = "";
+      return;
+    }
+
+    if (
+      file.size === 0 ||
+      file.size > 5 * 1024 * 1024
+    ) {
+      setError("Ukuran foto maksimal 5 MB.");
+
+      setFoto(null);
+      e.target.value = "";
+      return;
+    }
+
+    setFoto(file);
+    setError("");
   }
-
-  if (file.size > 4 * 1024 * 1024) {
-    return Promise.reject(
-      new Error("Foto maksimal 4 MB.")
-    );
-  }
-
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("Foto tidak dapat dibaca."));
-    };
-
-    image.onload = () => {
-      try {
-        const ratio = Math.min(
-          1,
-          700 / Math.max(image.width, image.height)
-        );
-
-        const canvas = document.createElement("canvas");
-
-        canvas.width = Math.max(
-          1,
-          Math.round(image.width * ratio)
-        );
-
-        canvas.height = Math.max(
-          1,
-          Math.round(image.height * ratio)
-        );
-
-        const context = canvas.getContext("2d");
-
-        if (!context) {
-          throw new Error("Gagal memproses foto.");
-        }
-
-        context.drawImage(
-          image,
-          0,
-          0,
-          canvas.width,
-          canvas.height
-        );
-
-        resolve(canvas.toDataURL("image/jpeg", 0.7));
-      } catch (error) {
-        reject(error);
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-    };
-
-    image.src = url;
-  });
-}
-
-// ========================================
-// LAPOR BARANG DITEMUKAN
-// ========================================
-
-function FormLaporan({
-  tipe,
-  pengguna,
-  simpan,
-  pergi,
-}) {
-  const [memproses, setMemproses] = useState(false);
-
-  const sekarang = new Date(
-    Date.now() -
-      new Date().getTimezoneOffset() * 60000
-  )
-    .toISOString()
-    .slice(0, 16);
 
   async function kirim(e) {
     e.preventDefault();
 
+    if (terkunci.current) return;
+
     const fd = new FormData(e.currentTarget);
 
+    const ciri = String(
+      fd.get("ciri") || ""
+    ).trim();
+
+    if (ciri.length < 10) {
+      setError("Deskripsi minimal 10 karakter.");
+      return;
+    }
+
+    terkunci.current = true;
     setMemproses(true);
+    setError("");
 
     try {
-      const foto = await prosesFoto(fd.get("foto"));
+      const result = await simpan({
+        tipe: "DITEMUKAN",
 
-      simpan({
-        id: crypto.randomUUID(),
-        tipe,
-        nama: String(fd.get("nama")).trim(),
-        kategori: String(fd.get("kategori")),
+        nama: String(fd.get("nama") || "").trim(),
+        kategori: String(fd.get("kategori") || ""),
         merek: String(fd.get("merek") || "").trim(),
-        warna: String(fd.get("warna")).trim(),
-        lokasi: String(fd.get("lokasi")).trim(),
-        waktu: String(fd.get("waktu")),
-        ciri: String(fd.get("ciri")).trim(),
+        warna: String(fd.get("warna") || "").trim(),
+        lokasi: String(fd.get("lokasi") || "").trim(),
+        waktu: String(fd.get("waktu") || ""),
+        ciri,
         tempat: String(fd.get("tempat") || "").trim(),
-        gambar: foto,
-        pelapor: pengguna.email,
-        status:
-          tipe === "HILANG" ? "Hilang" : "Ditemukan",
+        fotoFile: foto,
       });
-    } catch (error) {
-      alert(
-        error.message || "Gagal menyimpan laporan."
+
+      if (!result?.id) {
+        throw new Error("Laporan belum berhasil disimpan.");
+      }
+
+    } catch (err) {
+      setError(
+        err.message || "Gagal menyimpan laporan."
       );
     } finally {
+      terkunci.current = false;
       setMemproses(false);
     }
   }
@@ -725,9 +696,7 @@ function FormLaporan({
     <div className="container page">
       <Judul
         label="BUAT LAPORAN"
-        title={`Lapor Barang ${
-          tipe === "HILANG" ? "Hilang" : "Ditemukan"
-        }`}
+        title="Lapor Barang Ditemukan"
         description="Lengkapi ciri barang agar mudah dicocokkan."
       />
 
@@ -737,101 +706,159 @@ function FormLaporan({
           onSubmit={kirim}
         >
           <label className="field full">
-            Nama barang *
+            Nama Barang *
+
             <input
               name="nama"
               required
               maxLength={120}
+              disabled={memproses}
               placeholder="Contoh: Kunci Honda Vario"
             />
           </label>
 
           <label className="field">
             Kategori *
+
             <select
               name="kategori"
               required
               defaultValue=""
+              disabled={memproses}
             >
               <option value="" disabled>
                 Pilih kategori
               </option>
 
-              {KATEGORI.map((k) => (
-                <option key={k}>{k}</option>
+              {KATEGORI.map((kategori) => (
+                <option key={kategori}>
+                  {kategori}
+                </option>
               ))}
             </select>
           </label>
 
           <label className="field">
             Warna *
+
             <input
               name="warna"
               required
+              maxLength={100}
+              disabled={memproses}
               placeholder="Contoh: Hitam"
             />
           </label>
 
           <label className="field">
             Merek
+
             <input
               name="merek"
+              maxLength={100}
+              disabled={memproses}
               placeholder="Contoh: Honda"
             />
           </label>
 
           <label className="field">
-            Waktu kejadian *
+            Waktu Penemuan *
+
             <input
               name="waktu"
               type="datetime-local"
               max={sekarang}
               required
+              disabled={memproses}
             />
           </label>
 
           <label className="field full">
             Lokasi Penemuan *
+
             <input
               name="lokasi"
               required
+              maxLength={255}
+              disabled={memproses}
               placeholder="Contoh: Perpustakaan UMY"
             />
           </label>
 
           <label className="field full">
-            Tempat penyimpanan *
+            Tempat Penyimpanan *
+
             <input
               name="tempat"
               required
+              maxLength={255}
+              disabled={memproses}
               placeholder="Contoh: Pos Satpam"
             />
           </label>
 
           <label className="field full">
-            Ciri khusus / deskripsi *
+            Ciri Khusus / Deskripsi *
+
             <textarea
               name="ciri"
               minLength={10}
+              maxLength={2000}
               rows={4}
               required
-              placeholder="Jelaskan ukuran, bentuk dan ciri khusus..."
+              disabled={memproses}
+              placeholder="Jelaskan bentuk, ukuran, dan ciri barang..."
             />
+
+            <small>
+              Minimal 10 karakter. Jangan mencantumkan
+              informasi pribadi atau nomor identitas.
+            </small>
           </label>
 
           <label className="field full">
-            Foto (opsional)
+            Foto Barang (Opsional)
+
             <input
               name="foto"
               type="file"
               accept="image/jpeg,image/png,image/webp"
+              disabled={memproses}
+              onChange={pilihFoto}
             />
 
             <small>
-              Foto maksimal 4 MB dan disimpan lokal
-              untuk demo.
+              Format JPG, PNG, atau WebP. Maksimal 5 MB.
             </small>
+
+            {foto && (
+              <small
+                style={{
+                  color: "#15803d",
+                  fontWeight: 600,
+                  marginTop: 5,
+                }}
+              >
+                ✓ Foto dipilih: {foto.name}
+              </small>
+            )}
           </label>
+
+          {error && (
+            <div
+              className="field full"
+              role="alert"
+              style={{
+                background: "#fef2f2",
+                border: "1px solid #fecaca",
+                color: "#b91c1c",
+                borderRadius: 8,
+                padding: 12,
+              }}
+            >
+              {error}
+            </div>
+          )}
 
           <div className="form-buttons full">
             <button
@@ -847,6 +874,7 @@ function FormLaporan({
             <button
               className="btn btn-outline"
               type="button"
+              disabled={memproses}
               onClick={() => pergi("beranda")}
             >
               Batal
@@ -858,18 +886,13 @@ function FormLaporan({
           <h3>Tips Pelaporan</h3>
 
           <p>
-            Jelaskan warna, merek, waktu,
-            lokasi, dan ciri khusus dengan detail.
+            Jelaskan warna, merek, waktu, lokasi,
+            dan ciri barang dengan detail.
           </p>
 
           <div className="info-box">
-            Setelah disimpan, sistem menampilkan
-            rekomendasi kecocokan.
-          </div>
-
-          <div className="notice">
-            Prototype frontend: gunakan data contoh,
-            bukan data pribadi asli.
+            Barang yang dilaporkan dapat membantu
+            pencarian barang milik pengguna lain.
           </div>
         </aside>
       </div>
@@ -881,56 +904,116 @@ function FormLaporan({
 // DETAIL BARANG
 // ========================================
 
-function DetailBarang({
-  barang,
-  pengguna,
-  pergi,
-}) {
+function DetailBarang({ barang, pengguna, pergi }) {
   if (!barang) {
     return (
       <div className="container page">
         <h2>Barang tidak ditemukan.</h2>
+
+        <button
+          className="btn btn-outline"
+          onClick={() =>
+            pergi(
+              pengguna?.role === "admin"
+                ? "admin"
+                : "cari"
+            )
+          }
+        >
+          Kembali
+        </button>
       </div>
     );
   }
 
+  const hilang = barang.tipe === "HILANG";
+  const admin = pengguna?.role === "admin";
+
   const rincian = [
-    [
-      "Jenis laporan",
-      barang.tipe === "HILANG"
-        ? "Hilang"
-        : "Ditemukan",
-    ],
-    ["Kategori", barang.kategori],
+    ["Jenis Laporan", hilang ? "Hilang" : "Ditemukan"],
+    ["Kategori", barang.kategori || "-"],
     ["Merek", barang.merek || "-"],
-    ["Warna", barang.warna],
-    ["Lokasi", barang.lokasi],
-    ["Waktu", `${formatWaktu(barang.waktu)} WIB`],
-    ["Deskripsi", barang.ciri],
-    ["Penyimpanan", barang.tempat || "-"],
+    ["Warna", barang.warna || "-"],
+    ["Lokasi", barang.lokasi || "-"],
+    ["Waktu", formatWaktu(barang.waktu)],
+    ["Deskripsi", barang.ciri || "-"],
   ];
+
+  if (hilang) {
+    rincian.push([
+      "Rentang Waktu",
+      barang.rentangWaktu ||
+      barang.time_range ||
+      "-",
+    ]);
+
+    rincian.push([
+      "Status Verifikasi",
+      barang.statusVerifikasi || "-",
+    ]);
+  } else {
+    rincian.push([
+      "Tempat Penyimpanan",
+      barang.tempat || "-",
+    ]);
+  }
+
+  if (admin) {
+    rincian.push([
+      "Nama Pelapor",
+      barang.namaPelapor || "-",
+    ]);
+
+    if (barang.pelapor) {
+      rincian.push([
+        "Email Pelapor",
+        barang.pelapor,
+      ]);
+    }
+
+    if (!hilang && barang.ciriKhususRahasia) {
+      rincian.push([
+        "Ciri Khusus Rahasia",
+        barang.ciriKhususRahasia,
+      ]);
+    }
+
+    if (!hilang && barang.namaPenemu) {
+      rincian.push([
+        "Nama Penemu",
+        barang.namaPenemu,
+      ]);
+    }
+  }
+
+  const dapatKlaim =
+    pengguna?.role === "user" &&
+    !hilang &&
+    barang.status === "Ditemukan" &&
+    !milikPengguna(barang, pengguna) &&
+    barang.pelapor !== pengguna.email;
 
   return (
     <div className="container page">
       <Judul
         label="DETAIL BARANG"
         title={barang.nama}
-        description="Periksa ciri-ciri barang sebelum mengajukan klaim."
+        description="Informasi lengkap mengenai barang yang dilaporkan."
       />
 
       <div className="content-grid">
         <section className="panel">
           <img
             className="detail-photo"
-            src={barang.gambar || FOTO.dompet}
+            src={barang.gambar || undefined}
             alt={barang.nama}
           />
 
           <dl className="details">
-            {rincian.map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
+            {rincian.map(([key, value]) => (
+              <div key={key}>
+                <dt>{key}</dt>
+                <dd>{value}</dd>
               </div>
             ))}
           </dl>
@@ -941,35 +1024,70 @@ function DetailBarang({
             {barang.status}
           </span>
 
-          <h3 className="subheading">
-            Apakah ini barang milikmu?
-          </h3>
+          {dapatKlaim ? (
+            <>
+              <h3 className="subheading">
+                Apakah ini barang milikmu?
+              </h3>
 
-          <p>
-            Ajukan klaim dengan bukti kepemilikan
-            untuk diperiksa oleh petugas.
-          </p>
+              <p>
+                Ajukan klaim dengan bukti kepemilikan
+                untuk diperiksa petugas.
+              </p>
 
-          {barang.tipe === "DITEMUKAN" &&
-          barang.status === "Ditemukan" &&
-          barang.pelapor !== pengguna?.email ? (
-            <button
-              className="btn btn-primary btn-block"
-              onClick={() =>
-                pergi(`klaim/${barang.id}`)
-              }
-            >
-              Ajukan Klaim
-            </button>
+              <button
+                className="btn btn-primary btn-block"
+                onClick={() =>
+                  pergi(`klaim/${barang.id}`)
+                }
+              >
+                Ajukan Klaim
+              </button>
+
+              <div className="info-box">
+                Rekomendasi bukan bukti kepemilikan.
+              </div>
+            </>
           ) : (
-            <div className="notice">
-              Klaim tidak tersedia untuk laporan ini.
-            </div>
+            <>
+              <h3>Informasi Laporan</h3>
+
+              <p>
+                {hilang
+                  ? "Pantau perkembangan laporan kehilangan."
+                  : "Informasi barang yang tercatat dalam FindIt."}
+              </p>
+
+              {hilang &&
+                milikPengguna(barang, pengguna) &&
+                laporanAktif(barang) && (
+                  <button
+                    className="btn btn-primary btn-block"
+                    onClick={() =>
+                      pergi(`rekomendasi/${barang.id}`)
+                    }
+                  >
+                    Lihat Rekomendasi
+                  </button>
+                )}
+            </>
           )}
 
-          <div className="info-box">
-            Rekomendasi bukan bukti kepemilikan.
-          </div>
+          <button
+            className="btn btn-outline btn-block"
+            style={{ marginTop: 12 }}
+            onClick={() =>
+              pergi(
+                admin
+                  ? "data-barang"
+                  : milikPengguna(barang, pengguna)
+                    ? "laporan-saya"
+                    : "cari"
+              )
+            }
+          >
+            Kembali
+          </button>
         </aside>
       </div>
     </div>
@@ -977,78 +1095,163 @@ function DetailBarang({
 }
 
 // ========================================
-// REKOMENDASI BARANG
+// REKOMENDASI AI
 // ========================================
 
-function Rekomendasi({ acuan, barang, pergi }) {
-  if (!acuan) {
+function Rekomendasi({
+  acuan,
+  rekomendasi,
+  barang,
+  pengguna,
+  pergi,
+}) {
+  if (
+    !acuan ||
+    acuan.tipe !== "HILANG" ||
+    (
+      pengguna?.role !== "admin" &&
+      !milikPengguna(acuan, pengguna)
+    )
+  ) {
     return (
       <div className="container page">
-        <h2>Laporan tidak ditemukan.</h2>
+        <h2>Laporan kehilangan tidak ditemukan.</h2>
+
+        <button
+          className="btn btn-outline"
+          onClick={() => pergi("laporan-saya")}
+        >
+          Laporan Saya
+        </button>
       </div>
     );
   }
 
-  const hasil = barang
+  if (!laporanAktif(acuan)) {
+    return (
+      <div className="container page">
+        <h2>Laporan ini tidak lagi aktif.</h2>
+
+        <p>
+          Pencarian rekomendasi untuk laporan ini
+          telah dihentikan.
+        </p>
+
+        <button
+          className="btn btn-outline"
+          onClick={() => pergi("laporan-saya")}
+        >
+          Laporan Saya
+        </button>
+      </div>
+    );
+  }
+
+  const hasil = rekomendasi
     .filter(
-      (b) =>
-        b.id !== acuan.id &&
-        b.tipe !== acuan.tipe &&
-        ["Hilang", "Ditemukan"].includes(b.status)
+      (item) =>
+        `report-${item.report_id}` === acuan.id
     )
-    .map((b) => ({
-      ...b,
-      skor: skorKemiripan(acuan, b),
-    }))
-    .filter((b) => b.skor >= 20)
+    .filter((item) => {
+      const score =
+        item.similarity_score ??
+        item.match_score;
+
+      return (
+        score != null &&
+        score !== "" &&
+        Number.isFinite(Number(score)) &&
+        Number(score) >= 0 &&
+        Number(score) <= 100
+      );
+    })
+    .map((item) => {
+      const dataBarang = barang.find(
+        (b) => b.id === `item-${item.item_id}`
+      );
+
+      return {
+        ...(dataBarang ||
+          mapItem(
+            {
+              ...item,
+              id: item.item_id,
+            },
+            pengguna
+          )),
+
+        skor: Number(
+          item.similarity_score ??
+          item.match_score
+        ),
+      };
+    })
+    .filter(
+      (item) => item.status === "Ditemukan"
+    )
     .sort((a, b) => b.skor - a.skor)
     .slice(0, 5);
 
   return (
     <div className="container page">
       <Judul
-        label="SIMULASI MATCHING"
+        label="HASIL PENCARIAN"
         title="Rekomendasi Kecocokan"
         description={`Laporan: ${acuan.nama}`}
       />
 
       <div className="notice">
-        Skor kemiripan masih simulasi atribut,
-        bukan hasil AI/NLP asli.
+        Rekomendasi ditampilkan berdasarkan kemiripan
+        ciri barang. Pastikan barang tersebut benar-benar
+        milikmu sebelum mengajukan klaim.
       </div>
 
       <div className="match-list">
         {hasil.length ? (
-          hasil.map((b) => (
-            <article className="match" key={b.id}>
+          hasil.map((item) => (
+            <article
+              className="match"
+              key={item.id}
+            >
               <img
-                src={b.gambar || FOTO.dompet}
-                alt={b.nama}
+                src={item.gambar || undefined}
+                alt={item.nama}
               />
 
               <div>
-                <h3>{b.nama}</h3>
+                <h3>{item.nama}</h3>
+
                 <p>
-                  {b.kategori} Â· {b.warna} Â· {b.lokasi}
+                  {item.kategori} ·{" "}
+                  {item.warna} ·{" "}
+                  {item.lokasi}
                 </p>
               </div>
 
-              <strong>{b.skor}%</strong>
+              <strong>
+                {item.skor}% cocok
+              </strong>
 
               <button
                 className="btn btn-soft btn-small"
                 onClick={() =>
-                  pergi(`detail/${b.id}`)
+                  pergi(`detail/${item.id}`)
                 }
               >
-                Detail
+                Detail Barang
               </button>
             </article>
           ))
         ) : (
           <div className="empty">
-            Belum ada laporan dengan ciri
-            yang cukup mirip.
+            <h3>Belum Ada Barang yang Cocok</h3>
+
+            <p>
+              Saat ini belum ditemukan barang yang
+              sesuai dengan laporanmu. Kamu dapat
+              memeriksa kembali rekomendasi melalui
+              halaman Laporan Saya.
+            </p>
           </div>
         )}
       </div>
@@ -1064,7 +1267,7 @@ function Rekomendasi({ acuan, barang, pergi }) {
 }
 
 // ========================================
-// KLAIM BARANG
+// HALAMAN KLAIM
 // ========================================
 
 function HalamanKlaim({
@@ -1073,43 +1276,66 @@ function HalamanKlaim({
   kirim,
   pergi,
 }) {
-  if (!pengguna) {
-    return (
-      <div className="container page">
-        <h2>Masuk untuk mengajukan klaim.</h2>
+  const [mengirim, setMengirim] = useState(false);
+  const [error, setError] = useState("");
 
-        <button
-          className="btn btn-primary"
-          onClick={() => pergi("masuk")}
-        >
-          Masuk
-        </button>
-      </div>
-    );
-  }
+  const terkunci = useRef(false);
 
   if (
+    pengguna?.role !== "user" ||
     !barang ||
     barang.tipe !== "DITEMUKAN" ||
     barang.status !== "Ditemukan" ||
+    milikPengguna(barang, pengguna) ||
     barang.pelapor === pengguna.email
   ) {
     return (
       <div className="container page">
         <h2>Klaim tidak tersedia.</h2>
+
+        <button
+          className="btn btn-outline"
+          onClick={() => pergi("cari")}
+        >
+          Cari Barang
+        </button>
       </div>
     );
   }
 
-  function kirimForm(e) {
+  async function kirimForm(e) {
     e.preventDefault();
 
-    const formData = new FormData(e.currentTarget);
+    if (terkunci.current) return;
 
-    kirim(
-      barang.id,
-      formData.get("bukti")
-    );
+    const fd = new FormData(e.currentTarget);
+
+    const bukti = String(
+      fd.get("bukti") || ""
+    ).trim();
+
+    if (bukti.length < 15) {
+      setError(
+        "Bukti kepemilikan minimal 15 karakter."
+      );
+
+      return;
+    }
+
+    terkunci.current = true;
+    setMengirim(true);
+    setError("");
+
+    try {
+      await kirim(barang.id, bukti);
+    } catch (err) {
+      setError(
+        err.message || "Gagal mengirim klaim."
+      );
+    } finally {
+      terkunci.current = false;
+      setMengirim(false);
+    }
   }
 
   return (
@@ -1120,30 +1346,50 @@ function HalamanKlaim({
         description={`Barang: ${barang.nama}`}
       />
 
+      <PesanError pesan={error} />
+
       <form
         className="panel auth-panel"
         onSubmit={kirimForm}
       >
         <label className="field">
-          Bukti kepemilikan *
+          Bukti Kepemilikan *
+
           <textarea
             name="bukti"
             rows={5}
             minLength={15}
             required
-            placeholder="Jelaskan ciri khusus yang dapat dibuktikan..."
+            disabled={mengirim}
+            placeholder="Jelaskan ciri khusus barang yang dapat dibuktikan..."
           />
         </label>
 
         <div className="notice">
-          Gunakan data contoh untuk pengujian prototype.
+          Jangan menuliskan password atau nomor
+          identitas lengkap sebagai bukti kepemilikan.
         </div>
 
         <button
           type="submit"
           className="btn btn-primary btn-block"
+          disabled={mengirim}
         >
-          Kirim Klaim
+          {mengirim
+            ? "Mengirim..."
+            : "Kirim Klaim"}
+        </button>
+
+        <button
+          type="button"
+          className="btn btn-outline btn-block"
+          disabled={mengirim}
+          style={{ marginTop: 10 }}
+          onClick={() =>
+            pergi(`detail/${barang.id}`)
+          }
+        >
+          Batal
         </button>
       </form>
     </div>
@@ -1159,252 +1405,189 @@ function LaporanSaya({
   barang,
   klaim,
   pergi,
+  errors,
+  refreshData,
 }) {
-  if (!pengguna) {
-    return (
-      <div className="container page">
-        <h2>Silakan login terlebih dahulu.</h2>
-
-        <button
-          className="btn btn-primary"
-          onClick={() => pergi("masuk")}
-        >
-          Masuk
-        </button>
-      </div>
-    );
-  }
-
   const laporan = barang.filter(
-    (b) => b.pelapor === pengguna.email
+    (item) => milikPengguna(item, pengguna)
   );
 
   const daftarKlaim = klaim.filter(
-    (x) => x.email === pengguna.email
+    (item) => milikPengguna(item, pengguna)
   );
+
+  const warnaKlaim = {
+    Menunggu: {
+      background: "#fef3c7",
+      color: "#92400e",
+    },
+    Disetujui: {
+      background: "#dcfce7",
+      color: "#166534",
+    },
+    Ditolak: {
+      background: "#fee2e2",
+      color: "#b91c1c",
+    },
+    Dibatalkan: {
+      background: "#e2e8f0",
+      color: "#475569",
+    },
+  };
 
   return (
     <div className="container page">
       <Judul
         label="AKTIVITAS PENGGUNA"
         title="Laporan Saya"
-        description={`Halo, ${pengguna.nama}. Pantau laporan dan status klaimmu.`}
+        description={`Halo, ${pengguna?.nama || "Pengguna"}. Pantau laporan dan status klaimmu.`}
+      />
+
+      <PesanError
+        pesan={errors.items || errors.reports}
+        ulang={refreshData}
       />
 
       <section className="panel block">
         <h2>Daftar Laporan ({laporan.length})</h2>
 
         {laporan.length ? (
-          laporan.map((b) => (
+          laporan.map((item) => (
             <div
               className="list-row"
-              key={b.id}
+              key={item.id}
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 12,
+              }}
             >
-              <div>
-                <strong>{b.nama}</strong>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 12,
+                }}
+              >
+                {item.gambar && (
+                  <img
+                    src={item.gambar}
+                    alt={item.nama}
+                    style={{
+                      width: 56,
+                      height: 56,
+                      borderRadius: 8,
+                      objectFit: "cover",
+                    }}
+                  />
+                )}
 
-                <p>
-                  {b.tipe === "HILANG"
-                    ? "Hilang"
-                    : "Ditemukan"}{" "}
-                  Â· {b.status}
-                </p>
+                <div>
+                  <strong>{item.nama}</strong>
+
+                  <p>
+                    {item.tipe === "HILANG"
+                      ? "Kehilangan"
+                      : "Penemuan"}
+
+                    {" · "}
+
+                    {item.status === "Ditutup"
+                      ? "Selesai"
+                      : item.status}
+
+                    {item.tipe === "HILANG" &&
+                    item.statusVerifikasi
+                      ? ` · ${item.statusVerifikasi}`
+                      : ""}
+                  </p>
+                </div>
               </div>
 
               <div className="button-group">
                 <button
                   className="btn btn-soft btn-small"
                   onClick={() =>
-                    pergi(`detail/${b.id}`)
+                    pergi(`detail/${item.id}`)
                   }
                 >
                   Detail
                 </button>
 
-                <button
-                  className="btn btn-primary btn-small"
-                  onClick={() =>
-                    pergi(`rekomendasi/${b.id}`)
-                  }
-                >
-                  Rekomendasi
-                </button>
+                {laporanAktif(item) && (
+                  <button
+                    className="btn btn-primary btn-small"
+                    onClick={() =>
+                      pergi(`rekomendasi/${item.id}`)
+                    }
+                  >
+                    Rekomendasi
+                  </button>
+                )}
               </div>
             </div>
           ))
         ) : (
           <p className="muted">
-            Belum ada laporan.
+            {errors.reports || errors.items
+              ? "Daftar laporan belum dapat dimuat."
+              : "Belum ada laporan yang ditampilkan."}
           </p>
         )}
       </section>
+
+      <PesanError
+        pesan={errors.claims}
+        ulang={refreshData}
+      />
 
       <section className="panel block">
         <h2>Status Klaim ({daftarKlaim.length})</h2>
 
         {daftarKlaim.length ? (
-          daftarKlaim.map((x) => (
+          daftarKlaim.map((item) => (
             <div
               className="list-row"
-              key={x.id}
+              key={item.id}
             >
               <div>
                 <strong>
-                  {barang.find(
-                    (b) => b.id === x.barangId
-                  )?.nama || "Barang"}
+                  {item.item_name ||
+                    item.namaBarang ||
+                    barang.find(
+                      (b) => b.id === item.barangId
+                    )?.nama ||
+                    `Barang #${item.item_id || item.id}`}
                 </strong>
 
-                <p>{formatWaktu(x.tanggal)}</p>
+                <p>
+                  {formatWaktu(item.tanggal)}
+                </p>
               </div>
 
-              <span className="status inline">
-                {x.status}
+              <span
+                className="status inline"
+                style={warnaKlaim[item.status] || {}}
+              >
+                {item.status}
               </span>
             </div>
           ))
         ) : (
           <p className="muted">
-            Belum ada klaim.
+            {errors.claims
+              ? "Daftar klaim gagal dimuat."
+              : "Belum ada klaim."}
           </p>
         )}
       </section>
 
       <button
         className="btn btn-outline"
-        onClick={() => pergi("beranda-pengguna")}
+        onClick={() => pergi("beranda")}
       >
-        Kembali ke Beranda Pengguna
+        Kembali ke Beranda
       </button>
-    </div>
-  );
-}
-
-// ========================================
-// DASHBOARD ADMIN
-// ========================================
-
-function Admin({
-  pengguna,
-  barang,
-  klaim,
-  verifikasi,
-  hapus,
-  pergi,
-}) {
-  if (pengguna?.role !== "admin") {
-    return (
-      <div className="container page">
-        <h2>Akses admin diperlukan.</h2>
-
-        <button
-          className="btn btn-primary"
-          onClick={() => pergi("masuk")}
-        >
-          Masuk
-        </button>
-      </div>
-    );
-  }
-
-  const menunggu = klaim.filter(
-    (x) => x.status === "Menunggu"
-  );
-
-  return (
-    <div className="container page">
-      <Judul
-        label="PANEL ADMIN"
-        title="Dashboard Admin"
-        description="Verifikasi klaim dan kelola laporan barang demo."
-      />
-
-      <section className="panel block">
-        <h2>
-          Klaim Menunggu Verifikasi ({menunggu.length})
-        </h2>
-
-        {menunggu.length ? (
-          menunggu.map((x) => (
-            <div
-              className="list-row admin-row"
-              key={x.id}
-            >
-              <div>
-                <strong>
-                  {barang.find(
-                    (b) => b.id === x.barangId
-                  )?.nama || "Barang"}
-                </strong>
-
-                <p>Pengaju: {x.email}</p>
-                <p>Bukti: {x.bukti}</p>
-              </div>
-
-              <div className="button-group">
-                <button
-                  className="btn btn-primary btn-small"
-                  onClick={() =>
-                    verifikasi(x.id, true)
-                  }
-                >
-                  Setujui
-                </button>
-
-                <button
-                  className="btn btn-danger btn-small"
-                  onClick={() =>
-                    verifikasi(x.id, false)
-                  }
-                >
-                  Tolak
-                </button>
-              </div>
-            </div>
-          ))
-        ) : (
-          <p className="muted">
-            Belum ada klaim yang menunggu.
-          </p>
-        )}
-      </section>
-
-      <section className="panel block">
-        <h2>Kelola Data Barang ({barang.length})</h2>
-
-        {barang.map((b) => (
-          <div
-            className="list-row admin-row"
-            key={b.id}
-          >
-            <div>
-              <strong>{b.nama}</strong>
-
-              <p>
-                {b.tipe} Â· {b.status}
-              </p>
-            </div>
-
-            <div className="button-group">
-              <button
-                className="btn btn-soft btn-small"
-                onClick={() =>
-                  pergi(`detail/${b.id}`)
-                }
-              >
-                Lihat
-              </button>
-
-              <button
-                className="btn btn-danger btn-small"
-                onClick={() => hapus(b.id)}
-              >
-                Hapus
-              </button>
-            </div>
-          </div>
-        ))}
-      </section>
     </div>
   );
 }
@@ -1419,10 +1602,7 @@ function HalamanInformasi({
   pergi,
 }) {
   const profil = halaman === "profil-saya";
-
-  const bantuan =
-    halaman === "bantuan" ||
-    halaman === "bantuan-klaim";
+  const bantuan = halaman === "bantuan-klaim";
 
   return (
     <div className="container page">
@@ -1441,15 +1621,13 @@ function HalamanInformasi({
               ? "Cara Klaim Barang"
               : "Kebijakan Privasi"
         }
-        description="Informasi FindIt versi prototype."
+        description="Informasi layanan FindIt."
       />
 
       <section className="panel block">
         {profil ? (
           <>
-            <h2>
-              {pengguna?.nama || "Belum login"}
-            </h2>
+            <h2>{pengguna?.nama || "-"}</h2>
 
             <p>
               Email: {pengguna?.email || "-"}
@@ -1459,33 +1637,31 @@ function HalamanInformasi({
               NIM/NIP:{" "}
               {pengguna?.nomorInduk || "Belum diisi"}
             </p>
+
+            <p>
+              Role:{" "}
+              {pengguna?.role === "admin"
+                ? "Administrator"
+                : "Pengguna"}
+            </p>
           </>
         ) : bantuan ? (
           <>
-            <h2>Proses klaim barang</h2>
+            <h2>Proses Klaim Barang</h2>
 
-            <p>
-              1. Cari barang yang mirip dengan milikmu.
-            </p>
-
-            <p>
-              2. Buka detail barang dan ajukan klaim.
-            </p>
-
-            <p>
-              3. Isi bukti kepemilikan dan tunggu
-              verifikasi admin.
-            </p>
-
-            <p>
-              4. Ambil barang sesuai petunjuk petugas.
-            </p>
+            <p>1. Cari barang yang sesuai.</p>
+            <p>2. Buka detail dan ajukan klaim.</p>
+            <p>3. Isi bukti kepemilikan.</p>
+            <p>4. Tunggu verifikasi admin.</p>
+            <p>5. Ikuti petunjuk pengambilan barang.</p>
           </>
         ) : (
           <p>
-            FindIt masih prototype frontend.
-            Login dan data tersimpan di browser
-            untuk demo, belum menggunakan autentikasi server.
+            FindIt membantu pengguna melaporkan dan
+            menemukan barang di lingkungan kampus.
+            Jangan membagikan password, data pribadi,
+            atau bukti kepemilikan kepada pihak yang
+            tidak berwenang.
           </p>
         )}
 
@@ -1501,43 +1677,15 @@ function HalamanInformasi({
 }
 
 // ========================================
-// APLIKASI UTAMA FINDIT
+// APLIKASI UTAMA
 // ========================================
 
 export default function App() {
-  // ======================================
-  // DATA BARANG
-  // ======================================
+  const [pengguna, setPengguna] = useState(bacaSesi);
 
-  const [barang, setBarang] = useState([]);
-
-  // ======================================
-  // DATA KLAIM
-  // ======================================
-
-  const [klaim, setKlaim] = useState(() =>
-    baca(
-      "findit_klaim_final_v1",
-      [],
-      localStorage
-    )
+  const [cekSesi, setCekSesi] = useState(
+    Boolean(pengguna)
   );
-
-  // ======================================
-  // SESI PENGGUNA
-  // ======================================
-
-  const [pengguna, setPengguna] = useState(() =>
-    baca(
-      "findit_user_api_v2",
-      null,
-      sessionStorage
-    )
-  );
-
-  // ======================================
-  // ROUTING HALAMAN
-  // ======================================
 
   const [rute, setRute] = useState(
     () =>
@@ -1545,77 +1693,77 @@ export default function App() {
       "beranda"
   );
 
-  const [cekSesi, setCekSesi] = useState(
-    Boolean(pengguna)
-  );
+  const [dataPenggunaApi, setDataPenggunaApi] =
+    useState(() => dataKosong());
+
+  const [revisiData, setRevisiData] = useState(0);
+  const [kataCari, setKataCari] = useState("");
+  const [menuBuka, setMenuBuka] = useState(false);
+
+  const tokenAktif = pengguna?.token;
+  const roleAktif = pengguna?.role;
+  const userId = pengguna?.id;
+
+  const tokenRef = useRef(tokenAktif);
+  const tujuanLogin = useRef(null);
+
+  tokenRef.current = tokenAktif;
+
+  // ======================================
+  // VALIDASI SESI LOGIN
+  // ======================================
 
   useEffect(() => {
     let aktif = true;
+
     const controller = new AbortController();
+    const sesi = bacaSesi();
 
     async function validasiSesi() {
       try {
-        sessionStorage.removeItem("findit_user_final_v1");
-      } catch {
-        // Penyimpanan browser bersifat opsional.
-      }
+        if (!sesi?.token) {
+          if (aktif) {
+            setPengguna(null);
+          }
 
-      if (!pengguna?.token) {
-        if (aktif) {
-          setPengguna(null);
-          setCekSesi(false);
+          return;
         }
-        return;
-      }
 
-      try {
-        const baseUrl = (
-          import.meta.env.VITE_API_URL ||
-          "http://localhost:5000/api"
-        ).replace(/\/$/, "");
-
-        const response = await fetch(
-          `${baseUrl}/auth/me`,
+        const user = await requestApi(
+          "/auth/me",
+          sesi.token,
           {
-            headers: {
-              Authorization: `Bearer ${pengguna.token}`,
-            },
             signal: controller.signal,
           }
         );
 
-        const result = await response.json();
-
         if (
-          !response.ok ||
-          !result.success ||
-          !result.data ||
-          !["admin", "user"].includes(result.data.role)
+          !user ||
+          !["admin", "user"].includes(user.role)
         ) {
           throw new Error("Sesi tidak valid.");
         }
 
         if (aktif) {
-          setPengguna({
-            ...result.data,
-            nama: result.data.name,
-            nomorInduk: result.data.nim_nip,
-            token: pengguna.token,
-          });
+          setPengguna(
+            normalisasiUser(user, sesi.token)
+          );
         }
 
       } catch (error) {
-        if (aktif) {
+        if (
+          aktif &&
+          error.name !== "AbortError"
+        ) {
           setPengguna(null);
 
           try {
-            sessionStorage.removeItem(
-              "findit_user_api_v2"
-            );
+            sessionStorage.removeItem(SESSION_KEY);
           } catch {
-            // Abaikan kegagalan penyimpanan.
+            // Penyimpanan browser tidak tersedia.
           }
         }
+
       } finally {
         if (aktif) {
           setCekSesi(false);
@@ -1631,196 +1779,19 @@ export default function App() {
     };
   }, []);
 
-
-  const [dataPenggunaApi, setDataPenggunaApi] = useState({
-    token: null,
-    items: [],
-    error: "",
-    loading: false,
-  });
-
-  const tokenAktif = pengguna?.token;
-
-  useEffect(() => {
-    if (!tokenAktif || cekSesi) return;
-
-    let aktif = true;
-    const controller = new AbortController();
-
-    const base = (
-      import.meta.env.VITE_API_URL ||
-      "http://localhost:5000/api"
-    ).replace(/\/$/, "");
-
-    async function ambil(path) {
-      const response = await fetch(`${base}${path}`, {
-        headers: {
-          Authorization: `Bearer ${tokenAktif}`,
-        },
-        signal: controller.signal,
-      });
-
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        throw new Error(result.message || "Gagal mengambil data.");
-      }
-
-      if (!Array.isArray(result.data)) {
-        throw new Error("Format data API tidak sesuai.");
-      }
-
-      return result.data;
-    }
-
-    async function muatData() {
-      setDataPenggunaApi({
-        token: tokenAktif,
-        items: [],
-        error: "",
-        loading: true,
-      });
-
-      try {
-        const temuan = [];
-
-        for (let page = 1; page <= 100; page++) {
-          const rows = await ambil(
-            `/items?limit=100&page=${page}`
-          );
-
-          temuan.push(...rows);
-
-          if (rows.length < 100) break;
-        }
-
-        const laporan = await ambil("/reports/my");
-
-        const gambarKosong =
-          "data:image/svg+xml;charset=UTF-8," +
-          encodeURIComponent(
-            '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="100%" height="100%" fill="#e8edf5"/><text x="50%" y="50%" text-anchor="middle" fill="#64748b" font-family="Arial" font-size="24">Foto belum tersedia</text></svg>'
-          );
-
-        const dataBarang = temuan.map((item) => ({
-          id: `item-${item.id}`,
-          apiId: item.id,
-          tipe: "DITEMUKAN",
-          nama: item.item_name,
-          kategori: item.category || "Lainnya",
-          warna: item.color || "",
-          merek: item.brand || "",
-          lokasi: item.location || "",
-          tempat: item.storage_location || "",
-          waktu:
-            String(item.found_date || "").slice(0, 10) +
-            "T" +
-            String(item.found_time || "00:00:00"),
-          ciri: item.description || "",
-          gambar: gambarKosong,
-          status: item.status === "claimed" ? "Dikembalikan" : "Ditemukan",
-          pelapor: "",
-        }));
-
-        const dataLaporan = laporan.map((item) => ({
-          id: `report-${item.id}`,
-          apiId: item.id,
-          tipe: "HILANG",
-          nama: item.item_name,
-          kategori: item.category || "Lainnya",
-          warna: item.color || "",
-          merek: item.brand || "",
-          lokasi: item.location || "",
-          waktu: String(item.lost_date || "").slice(0, 10),
-          ciri: item.description || "",
-          gambar: gambarKosong,
-          pelapor: pengguna.email,
-          status:
-            ["resolved", "returned", "completed"].includes(item.status)
-              ? "Dikembalikan"
-              : item.status === "matched"
-                ? "Ada Rekomendasi"
-                : "Hilang",
-        }));
-
-        if (aktif) {
-          setDataPenggunaApi({
-            token: tokenAktif,
-            items: [...dataBarang, ...dataLaporan],
-            error: "",
-            loading: false,
-          });
-        }
-
-      } catch (error) {
-        if (aktif) {
-          setDataPenggunaApi({
-            token: tokenAktif,
-            items: [],
-            error: error.message || "Backend tidak dapat dihubungi.",
-            loading: false,
-          });
-        }
-      }
-    }
-
-    muatData();
-
-    return () => {
-      aktif = false;
-      controller.abort();
-    };
-
-  }, [tokenAktif, cekSesi, rute]);
-
-  const barangApi =
-    tokenAktif && dataPenggunaApi.token === tokenAktif
-      ? dataPenggunaApi.items
-      : [];
-
-  const dataApiLoading =
-    Boolean(tokenAktif) &&
-    (
-      dataPenggunaApi.token !== tokenAktif ||
-      dataPenggunaApi.loading
-    );
-
-  const dataApiError =
-    dataPenggunaApi.token === tokenAktif
-      ? dataPenggunaApi.error
-      : "";
-
-  const [kataCari, setKataCari] = useState("");
-  const [menuBuka, setMenuBuka] = useState(false);
-
   // ======================================
-  // PENYIMPANAN DATA
+  // SIMPAN SESI
   // ======================================
-
-
 
   useEffect(() => {
     try {
-      localStorage.setItem(
-        "findit_klaim_final_v1",
-        JSON.stringify(klaim)
-      );
-    } catch {
-      console.warn("Penyimpanan klaim penuh.");
-    }
-  }, [klaim]);
-
-  useEffect(() => {
-    try {
-      if (pengguna) {
+      if (pengguna?.token) {
         sessionStorage.setItem(
-          "findit_user_api_v2",
+          SESSION_KEY,
           JSON.stringify(pengguna)
         );
       } else {
-        sessionStorage.removeItem(
-          "findit_user_api_v2"
-        );
+        sessionStorage.removeItem(SESSION_KEY);
       }
     } catch {
       console.warn("Gagal menyimpan sesi.");
@@ -1828,19 +1799,19 @@ export default function App() {
   }, [pengguna]);
 
   // ======================================
-  // SINKRONISASI URL
+  // SINKRONISASI NAVIGASI
   // ======================================
 
   useEffect(() => {
-    const sinkron = () => {
+    function sinkron() {
       setRute(
         window.location.hash.replace(/^#\/?/, "") ||
-          "beranda"
+        "beranda"
       );
 
       setMenuBuka(false);
       window.scrollTo(0, 0);
-    };
+    }
 
     window.addEventListener(
       "hashchange",
@@ -1855,20 +1826,274 @@ export default function App() {
   }, []);
 
   // ======================================
+  // AMBIL DATA DARI API
+  // ======================================
+
+  useEffect(() => {
+    if (!tokenAktif || cekSesi) {
+      return;
+    }
+
+    let aktif = true;
+
+    const controller = new AbortController();
+
+    const get = async (path) =>
+      requireRows(
+        await requestApi(
+          path,
+          tokenAktif,
+          {
+            signal: controller.signal,
+          }
+        )
+      );
+
+    async function ambilBarang() {
+      if (roleAktif === "admin") {
+        return get("/admin/items");
+      }
+
+      const semuaBarang = [];
+
+      for (let page = 1; page <= 100; page++) {
+        const rows = await get(
+          `/items?limit=100&page=${page}`
+        );
+
+        semuaBarang.push(...rows);
+
+        if (rows.length < 100) {
+          return semuaBarang;
+        }
+      }
+
+      throw new Error(
+        "Jumlah barang melebihi batas pemuatan."
+      );
+    }
+
+    async function muatData() {
+      setDataPenggunaApi((prev) => ({
+        ...dataKosong(tokenAktif),
+
+        ...(prev.token === tokenAktif
+          ? prev
+          : {}),
+
+        errors: {},
+        loading: true,
+      }));
+
+      const isAdmin = roleAktif === "admin";
+
+      const permintaan = [
+        [
+          "items",
+          ambilBarang(),
+        ],
+
+        [
+          "reports",
+          get(
+            isAdmin
+              ? "/admin/reports"
+              : "/reports/my"
+          ),
+        ],
+
+        [
+          "claims",
+          get(
+            isAdmin
+              ? "/admin/claims"
+              : "/claims/my"
+          ),
+        ],
+
+        [
+          "recommendations",
+          isAdmin
+            ? Promise.resolve([])
+            : get("/recommendations/my"),
+        ],
+      ];
+
+      const hasil = await Promise.allSettled(
+        permintaan.map((item) => item[1])
+      );
+
+      if (
+        !aktif ||
+        tokenRef.current !== tokenAktif
+      ) {
+        return;
+      }
+
+      const sesiBerakhir = hasil.some(
+        (item) =>
+          item.status === "rejected" &&
+          item.reason?.status === 401
+      );
+
+      if (sesiBerakhir) {
+        keluar();
+        return;
+      }
+
+      const next = dataKosong(tokenAktif);
+
+      hasil.forEach((item, i) => {
+        const key = permintaan[i][0];
+
+        if (item.status === "fulfilled") {
+          let rows = item.value;
+
+          if (
+            !isAdmin &&
+            [
+              "reports",
+              "claims",
+              "recommendations",
+            ].includes(key)
+          ) {
+            rows = rows.filter(
+              (row) =>
+                (
+                  row.user_id != null &&
+                  String(row.user_id) === String(userId)
+                ) ||
+                (
+                  key === "recommendations" &&
+                  row.user_id == null
+                )
+            );
+          }
+
+          if (key === "items") {
+            next.items = rows.map(
+              (row) => mapItem(row, pengguna)
+            );
+
+          } else if (key === "reports") {
+            next.reports = rows.map(
+              (row) => mapReport(row, pengguna)
+            );
+
+          } else if (key === "claims") {
+            next.claims = rows.map(
+              (row) => mapClaim(row, pengguna)
+            );
+
+          } else {
+            next.recommendations = rows;
+          }
+
+        } else {
+          next.errors[key] =
+            item.reason?.message ||
+            "Data belum dapat dimuat.";
+        }
+      });
+
+      if (!isAdmin) {
+        const reportIds = new Set(
+          next.reports
+            .filter(
+              (item) =>
+                item.milikSaya &&
+                laporanAktif(item)
+            )
+            .map((item) => String(item.apiId))
+        );
+
+        next.recommendations =
+          next.recommendations.filter(
+            (item) =>
+              reportIds.has(
+                String(item.report_id)
+              )
+          );
+      }
+
+      next.loading = false;
+
+      setDataPenggunaApi(next);
+    }
+
+    muatData();
+
+    return () => {
+      aktif = false;
+      controller.abort();
+    };
+  }, [
+    tokenAktif,
+    roleAktif,
+    userId,
+    cekSesi,
+    revisiData,
+  ]);
+
+  // ======================================
+  // DATA SESUAI AKUN AKTIF
+  // ======================================
+
+  const cocokToken =
+    Boolean(tokenAktif) &&
+    dataPenggunaApi.token === tokenAktif;
+
+  const data = cocokToken
+    ? dataPenggunaApi
+    : dataKosong();
+
+  const barangApi = data.items.filter(
+    (item) => item.status === "Ditemukan"
+  );
+
+  const barang = [
+    ...data.items,
+    ...data.reports,
+  ];
+
+  const klaim = data.claims;
+  const rekomendasi = data.recommendations;
+
+  const loading =
+    Boolean(tokenAktif) &&
+    (!cocokToken || data.loading);
+
+  const errors = data.errors;
+
+  function refreshData() {
+    setDataPenggunaApi((prev) => ({
+      ...prev,
+      loading: true,
+    }));
+
+    setRevisiData((prev) => prev + 1);
+  }
+
+  // ======================================
   // NAVIGASI
   // ======================================
 
   function pergi(tujuan) {
-    const route =
-      tujuan === "beranda" &&
-      pengguna?.role === "user"
-        ? "beranda-pengguna"
-        : tujuan;
+    let route = tujuan;
+
+    if (tujuan === "beranda") {
+      if (pengguna?.role === "user") {
+        route = "beranda-pengguna";
+      } else if (pengguna?.role === "admin") {
+        route = "admin";
+      }
+    }
 
     window.location.hash = route;
 
     setRute(route);
     setMenuBuka(false);
+
     window.scrollTo(0, 0);
   }
 
@@ -1878,93 +2103,66 @@ export default function App() {
   }
 
   // ======================================
-  // SIMPAN LAPORAN BARU
+  // LOGIN
   // ======================================
-  // Barang HILANG masuk ke Proses Analisis.
-  // Barang DITEMUKAN langsung ke rekomendasi.
-
-  function simpanLaporan(data) {
-    setBarang((lama) => [
-      data,
-      ...lama,
-    ]);
-
-    if (data.tipe === "HILANG") {
-      pergi(`proses-analisis/${data.id}`);
-    } else {
-      pergi(`rekomendasi/${data.id}`);
-    }
-  }
-
-  // ======================================
-  // LOGIN BACKEND
-  // ======================================
-
-  async function requestAuth(endpoint, body) {
-    const baseUrl = (
-      import.meta.env.VITE_API_URL ||
-      "http://localhost:5000/api"
-    ).replace(/\/$/, "");
-
-    let response;
-
-    try {
-      response = await fetch(`${baseUrl}/auth/${endpoint}`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-      });
-    } catch {
-      throw new Error(
-        "Backend tidak dapat dihubungi. Pastikan server port 5000 berjalan."
-      );
-    }
-
-    const result = await response.json().catch(() => null);
-
-    if (!response.ok || !result?.success) {
-      throw new Error(
-        result?.message || "Permintaan gagal. Silakan coba kembali."
-      );
-    }
-
-    return result.data;
-  }
 
   async function masuk(email, password) {
-    const data = await requestAuth("login", {
-      email: email.trim().toLowerCase(),
-      password,
-    });
+    const result = await requestApi(
+      "/auth/login",
+      null,
+      {
+        method: "POST",
 
-    const user = data?.user;
+        body: {
+          email: email.trim().toLowerCase(),
+          password,
+        },
+      }
+    );
+
+    const user = result?.user;
 
     if (
-      !data?.token ||
+      !result?.token ||
       !user ||
       !["admin", "user"].includes(user.role)
     ) {
-      throw new Error("Respons autentikasi tidak valid.");
+      throw new Error(
+        "Respons autentikasi tidak valid."
+      );
     }
 
-    setPengguna({
-      ...user,
-      nama: user.name,
-      nomorInduk: user.nim_nip,
-      token: data.token,
-    });
+    tokenRef.current = result.token;
 
-    pergi(
-      user.role === "admin"
-        ? "admin"
-        : "beranda-pengguna"
+    setDataPenggunaApi(dataKosong());
+
+    setPengguna(
+      normalisasiUser(
+        user,
+        result.token
+      )
     );
+
+    const tujuan = tujuanLogin.current;
+
+    tujuanLogin.current = null;
+
+    if (user.role === "admin") {
+      pergi("admin");
+    } else {
+      pergi(
+        tujuan &&
+        !ADMIN_ROUTES.includes(
+          tujuan.split("/")[0]
+        )
+          ? tujuan
+          : "beranda-pengguna"
+      );
+    }
   }
 
   // ======================================
-  // REGISTRASI
+  // REGISTER
   // ======================================
 
   async function registrasi(
@@ -1974,13 +2172,26 @@ export default function App() {
     password,
     confirmPassword
   ) {
-    await requestAuth("register", {
-      name: nama.trim(),
-      email: email.trim().toLowerCase(),
-      nim_nip: nomorInduk.trim(),
-      password,
-      confirmPassword,
-    });
+    await requestApi(
+      "/auth/register",
+      null,
+      {
+        method: "POST",
+
+        body: {
+          name: nama.trim(),
+
+          email: email
+            .trim()
+            .toLowerCase(),
+
+          nim_nip: nomorInduk.trim(),
+
+          password,
+          confirmPassword,
+        },
+      }
+    );
 
     return true;
   }
@@ -1990,179 +2201,723 @@ export default function App() {
   // ======================================
 
   function keluar() {
+    tokenRef.current = null;
+    tujuanLogin.current = null;
+
     setPengguna(null);
+    setDataPenggunaApi(dataKosong());
+    setKataCari("");
+    setMenuBuka(false);
+    setCekSesi(false);
 
     try {
-      sessionStorage.removeItem(
-        "findit_user_api_v2"
-      );
+      sessionStorage.removeItem(SESSION_KEY);
     } catch {
       console.warn("Gagal menghapus sesi.");
     }
 
     window.location.hash = "beranda";
     setRute("beranda");
-    setMenuBuka(false);
+
     window.scrollTo(0, 0);
   }
 
   // ======================================
-  // KIRIM KLAIM
+  // SIMPAN LAPORAN USER
   // ======================================
 
-  function kirimKlaim(barangId, bukti) {
-    if (String(barangId).startsWith("item-")) {
-      alert("Integrasi pengajuan klaim sedang diselesaikan.");
-      return;
+  async function simpanLaporan(input) {
+    const token = pengguna?.token;
+
+    if (!token) {
+      throw new Error(
+        "Silakan login terlebih dahulu."
+      );
     }
-    const target = barang.find(
-      (b) => b.id === barangId
+
+    if (
+      !input ||
+      !["HILANG", "DITEMUKAN"].includes(input.tipe)
+    ) {
+      throw new Error("Jenis laporan tidak valid.");
+    }
+
+    const tipe = input.tipe;
+
+    const body = payloadLaporan(
+      input,
+      tipe
     );
 
-    if (
-      !pengguna ||
-      !target ||
-      target.tipe !== "DITEMUKAN" ||
-      target.status !== "Ditemukan" ||
-      target.pelapor === pengguna.email
-    ) {
-      return;
-    }
+    const result = await requestApi(
+      tipe === "HILANG"
+        ? "/reports"
+        : "/items",
 
-    if (
-      klaim.some(
-        (x) =>
-          x.barangId === barangId &&
-          x.status === "Menunggu"
-      )
-    ) {
-      alert("Barang ini sedang diverifikasi.");
-      return;
-    }
+      token,
 
-    setKlaim((lama) => [
       {
-        id: crypto.randomUUID(),
-        barangId,
-        email: pengguna.email,
-        bukti: String(bukti).trim(),
-        tanggal: new Date().toISOString(),
-        status: "Menunggu",
-      },
-      ...lama,
-    ]);
-
-    setBarang((lama) =>
-      lama.map((b) =>
-        b.id === barangId
-          ? {
-              ...b,
-              status: "Dalam Verifikasi",
-            }
-          : b
-      )
+        method: "POST",
+        body,
+      }
     );
 
-    pergi("laporan-saya");
+    if (!result?.id) {
+      throw new Error(
+        "Laporan belum dapat dikonfirmasi. Periksa daftar laporan sebelum mencoba lagi."
+      );
+    }
+
+    if (tokenRef.current !== token) {
+      return result;
+    }
+
+    refreshData();
+
+    if (tipe === "HILANG") {
+      pergi(`rekomendasi/report-${result.id}`);
+    } else {
+      pergi("laporan-saya");
+    }
+
+    return result;
   }
 
   // ======================================
-  // VERIFIKASI ADMIN
+  // INPUT BARANG TEMUAN ADMIN
   // ======================================
 
-  function verifikasiKlaim(id, disetujui) {
-    if (pengguna?.role !== "admin") {
-      return;
-    }
-
-    const target = klaim.find(
-      (x) =>
-        x.id === id &&
-        x.status === "Menunggu"
-    );
-
-    if (
-      !target ||
-      !window.confirm(
-        `Yakin ${
-          disetujui ? "menyetujui" : "menolak"
-        } klaim ini?`
-      )
-    ) {
-      return;
-    }
-
-    setKlaim((lama) =>
-      lama.map((x) =>
-        x.id === id
-          ? {
-              ...x,
-              status: disetujui
-                ? "Disetujui"
-                : "Ditolak",
-            }
-          : x
-      )
-    );
-
-    setBarang((lama) =>
-      lama.map((b) =>
-        b.id === target.barangId
-          ? {
-              ...b,
-              status: disetujui
-                ? "Dikembalikan"
-                : "Ditemukan",
-            }
-          : b
-      )
-    );
-  }
-
-  // ======================================
-  // HAPUS LAPORAN
-  // ======================================
-
-  function hapusLaporan(id) {
+  async function simpanTemuanAdmin(input) {
     if (
       pengguna?.role !== "admin" ||
-      !window.confirm("Hapus laporan demo ini?")
+      !pengguna.token
     ) {
-      return;
+      throw new Error(
+        "Akses admin diperlukan."
+      );
     }
 
-    setBarang((lama) =>
-      lama.filter((b) => b.id !== id)
+    const token = pengguna.token;
+
+    const body = payloadLaporan(
+      input,
+      "DITEMUKAN"
     );
 
-    setKlaim((lama) =>
-      lama.filter((x) => x.barangId !== id)
+    const result = await requestApi(
+      "/items",
+
+      token,
+
+      {
+        method: "POST",
+        body,
+      }
     );
+
+    if (!result?.id) {
+      throw new Error(
+        "Penyimpanan belum dapat dikonfirmasi. Periksa daftar barang sebelum mencoba lagi."
+      );
+    }
+
+    if (tokenRef.current === token) {
+      refreshData();
+    }
+
+    return result;
   }
 
   // ======================================
-  // NAVIGASI DARI KOMPONEN LAIN
+  // PENGAJUAN KLAIM USER
   // ======================================
 
-  function navigasiPengguna(tujuan, data) {
+  async function kirimKlaim(barangId, bukti) {
+    if (
+      pengguna?.role !== "user" ||
+      !pengguna.token
+    ) {
+      throw new Error(
+        "Klaim hanya dapat diajukan pengguna."
+      );
+    }
+
+    const target = barangApi.find(
+      (item) => item.id === barangId
+    );
+
+    if (
+      !target ||
+      milikPengguna(target, pengguna) ||
+      target.pelapor === pengguna.email
+    ) {
+      throw new Error(
+        "Barang tidak tersedia untuk diklaim."
+      );
+    }
+
+    const duplikat = klaim.some(
+      (item) =>
+        item.barangId === barangId &&
+        item.status === "Menunggu" &&
+        milikPengguna(item, pengguna)
+    );
+
+    if (duplikat) {
+      throw new Error(
+        "Klaim barang ini masih menunggu verifikasi."
+      );
+    }
+
+    const description =
+      String(bukti || "").trim();
+
+    if (description.length < 15) {
+      throw new Error(
+        "Bukti kepemilikan minimal 15 karakter."
+      );
+    }
+
+    const token = pengguna.token;
+
+    await requestApi(
+      "/claims",
+
+      token,
+
+      {
+        method: "POST",
+
+        body: {
+          item_id: target.apiId,
+          description,
+        },
+      }
+    );
+
+    if (tokenRef.current === token) {
+      refreshData();
+      pergi("laporan-saya");
+    }
+
+    return true;
+  }
+
+  // ======================================
+  // VERIFIKASI KLAIM ADMIN
+  // ======================================
+
+  async function verifikasiKlaim(
+    id,
+    disetujui
+  ) {
+    if (
+      pengguna?.role !== "admin" ||
+      !pengguna.token
+    ) {
+      throw new Error(
+        "Akses admin diperlukan."
+      );
+    }
+
+    if (
+      !/^\d+$/.test(String(id)) ||
+      Number(id) < 1 ||
+      Number(id) > 2147483647
+    ) {
+      throw new Error("ID klaim tidak valid.");
+    }
+
+    if (typeof disetujui !== "boolean") {
+      throw new Error(
+        "Keputusan klaim tidak valid."
+      );
+    }
+
+    const tindakan = disetujui
+      ? "approve"
+      : "reject";
+
+    const token = pengguna.token;
+
+    await requestApi(
+      `/admin/claims/${id}/${tindakan}`,
+
+      token,
+
+      {
+        method: "PATCH",
+      }
+    );
+
+    if (tokenRef.current === token) {
+      refreshData();
+    }
+
+    return true;
+  }
+
+  // ======================================
+  // VERIFIKASI LAPORAN ADMIN
+  // ======================================
+
+  async function verifikasiLaporan(
+    laporanId,
+    disetujui
+  ) {
+    if (
+      pengguna?.role !== "admin" ||
+      !pengguna.token
+    ) {
+      throw new Error(
+        "Akses admin diperlukan."
+      );
+    }
+
+    if (typeof disetujui !== "boolean") {
+      throw new Error(
+        "Keputusan verifikasi tidak valid."
+      );
+    }
+
+    const rawId =
+      typeof laporanId === "object" &&
+      laporanId !== null
+        ? laporanId.id ?? laporanId.apiId
+        : laporanId;
+
+    const target = barang.find(
+      (item) =>
+        item.tipe === "HILANG" &&
+        (
+          String(item.id) === String(rawId) ||
+          String(item.apiId) === String(rawId)
+        )
+    );
+
+    if (!target) {
+      throw new Error(
+        "Laporan kehilangan tidak ditemukan."
+      );
+    }
+
+    if (
+      target.verification_status !== "pending" ||
+      !laporanAktif(target)
+    ) {
+      throw new Error(
+        "Laporan sudah diproses atau tidak dapat diverifikasi."
+      );
+    }
+
+    const token = pengguna.token;
+
+    const result = await verifyReport(
+      target.apiId,
+      disetujui,
+      token
+    );
+
+    if (tokenRef.current === token) {
+      setDataPenggunaApi((prev) => {
+        if (prev.token !== token) {
+          return prev;
+        }
+
+        return {
+          ...prev,
+
+          reports: prev.reports.map((item) => {
+            if (item.id !== target.id) {
+              return item;
+            }
+
+            return mapReport(
+              gabungkanHasil(item, result),
+              pengguna
+            );
+          }),
+
+          recommendations: disetujui
+            ? prev.recommendations
+            : prev.recommendations.filter(
+                (item) =>
+                  String(item.report_id) !==
+                  String(target.apiId)
+              ),
+        };
+      });
+
+      refreshData();
+    }
+
+    return true;
+  }
+
+  // ======================================
+  // KELOLA DATA BARANG ADMIN
+  // EDIT, SELESAI, HAPUS, ARSIP
+  // ======================================
+
+  async function kelolaBarangAdmin(
+    id,
+    perubahan = {}
+  ) {
+    if (
+      pengguna?.role !== "admin" ||
+      !pengguna.token
+    ) {
+      throw new Error(
+        "Akses admin diperlukan."
+      );
+    }
+
+    const target = barang.find(
+      (item) => String(item.id) === String(id)
+    );
+
+    if (
+      !target ||
+      !/^\d+$/.test(String(target.apiId))
+    ) {
+      throw new Error(
+        "Data barang atau laporan tidak ditemukan."
+      );
+    }
+
+    const token = pengguna.token;
+    const apiId = target.apiId;
+
+    const hilang = target.tipe === "HILANG";
+
+    let result;
+
+    switch (perubahan.action) {
+      // ==================================
+      // EDIT
+      // ==================================
+
+      case "edit": {
+        if (
+          !perubahan.fields ||
+          typeof perubahan.fields !== "object"
+        ) {
+          throw new Error(
+            "Data perubahan tidak valid."
+          );
+        }
+
+        if (
+          hilang &&
+          (
+            target.verification_status !== "pending" ||
+            !laporanAktif(target)
+          )
+        ) {
+          throw new Error(
+            "Hanya laporan aktif yang belum diverifikasi dapat diedit."
+          );
+        }
+
+        if (
+          !hilang &&
+          target.status !== "Ditemukan"
+        ) {
+          throw new Error(
+            "Barang ini tidak dapat diedit."
+          );
+        }
+
+        const body = payloadLaporan(
+          perubahan.fields,
+          target.tipe
+        );
+
+        result = await requestApi(
+          hilang
+            ? `/admin/reports/${apiId}`
+            : `/items/${apiId}`,
+
+          token,
+
+          {
+            method: "PUT",
+            body,
+          }
+        );
+
+        break;
+      }
+
+      // ==================================
+      // SELESAI LAPORAN
+      // ==================================
+
+      case "close": {
+        if (!hilang) {
+          throw new Error(
+            "Barang temuan diselesaikan melalui verifikasi klaim."
+          );
+        }
+
+        if (
+          target.verification_status !== "approved" ||
+          !laporanAktif(target)
+        ) {
+          throw new Error(
+            "Hanya laporan aktif yang telah disetujui dapat diselesaikan."
+          );
+        }
+
+        result = await requestApi(
+          `/admin/reports/${apiId}/close`,
+
+          token,
+
+          {
+            method: "PATCH",
+          }
+        );
+
+        break;
+      }
+
+      // ==================================
+      // HAPUS LAPORAN
+      // ==================================
+
+      case "delete": {
+        if (!hilang) {
+          throw new Error(
+            "Barang temuan harus diarsipkan."
+          );
+        }
+
+        const bolehHapus =
+          (
+            laporanAktif(target) &&
+            target.verification_status === "pending"
+          ) ||
+          (
+            target.status === "Ditolak" &&
+            target.verification_status === "rejected"
+          );
+
+        if (!bolehHapus) {
+          throw new Error(
+            "Laporan yang telah disetujui atau selesai harus dipertahankan."
+          );
+        }
+
+        result = await requestApi(
+          `/admin/reports/${apiId}`,
+
+          token,
+
+          {
+            method: "DELETE",
+          }
+        );
+
+        break;
+      }
+
+      // ==================================
+      // ARSIPKAN BARANG TEMUAN
+      // ==================================
+
+      case "archive": {
+        if (hilang) {
+          throw new Error(
+            "Gunakan tindakan laporan kehilangan."
+          );
+        }
+
+        if (target.status !== "Ditemukan") {
+          throw new Error(
+            "Barang ini tidak dapat diarsipkan."
+          );
+        }
+
+        const memilikiKlaim = klaim.some(
+          (item) =>
+            String(item.barangId) ===
+              String(target.id) ||
+            (
+              item.item_id != null &&
+              String(item.item_id) ===
+                String(apiId)
+            )
+        );
+
+        if (memilikiKlaim) {
+          throw new Error(
+            "Barang memiliki riwayat klaim dan tidak dapat diarsipkan."
+          );
+        }
+
+        result = await requestApi(
+          `/admin/items/${apiId}/archive`,
+
+          token,
+
+          {
+            method: "PATCH",
+          }
+        );
+
+        break;
+      }
+
+      default:
+        throw new Error(
+          "Tindakan tidak dikenali."
+        );
+    }
+
+    // ====================================
+    // VALIDASI RESPONS PENYIMPANAN
+    // ====================================
+
+    if (
+      String(result?.id) !== String(apiId)
+    ) {
+      if (tokenRef.current === token) {
+        refreshData();
+      }
+
+      throw new Error(
+        "Perubahan belum dapat dikonfirmasi. Periksa kembali data sebelum mencoba lagi."
+      );
+    }
+
+    // ====================================
+    // PERBARUI DATA PADA WEBSITE
+    // ====================================
+
+    if (tokenRef.current === token) {
+      setDataPenggunaApi((prev) => {
+        if (prev.token !== token) {
+          return prev;
+        }
+
+        const key = hilang
+          ? "reports"
+          : "items";
+
+        let rows;
+
+        if (perubahan.action === "delete") {
+          rows = prev[key].filter(
+            (row) => row.id !== target.id
+          );
+
+        } else {
+          rows = prev[key].map((row) => {
+            if (row.id !== target.id) {
+              return row;
+            }
+
+            const updatedData = gabungkanHasil(
+              row,
+              result
+            );
+
+            return hilang
+              ? mapReport(updatedData, pengguna)
+              : mapItem(updatedData, pengguna);
+          });
+        }
+
+        let recommendations =
+          prev.recommendations;
+
+        if (
+          hilang &&
+          ["close", "delete"].includes(
+            perubahan.action
+          )
+        ) {
+          recommendations =
+            recommendations.filter(
+              (item) =>
+                String(item.report_id) !==
+                String(apiId)
+            );
+        }
+
+        if (
+          !hilang &&
+          perubahan.action === "archive"
+        ) {
+          recommendations =
+            recommendations.filter(
+              (item) =>
+                String(item.item_id) !==
+                String(apiId)
+            );
+        }
+
+        return {
+          ...prev,
+          [key]: rows,
+          recommendations,
+        };
+      });
+
+      refreshData();
+    }
+
+    return true;
+  }
+
+  // ======================================
+  // KOMPATIBILITAS CALLBACK HAPUS
+  // ======================================
+
+  async function hapusBarang(id) {
+    const target = barang.find(
+      (item) => String(item.id) === String(id)
+    );
+
+    if (!target) {
+      throw new Error(
+        "Data tidak ditemukan."
+      );
+    }
+
+    return kelolaBarangAdmin(id, {
+      action:
+        target.tipe === "HILANG"
+          ? "delete"
+          : "archive",
+    });
+  }
+
+  // ======================================
+  // NAVIGASI ANTAR KOMPONEN
+  // ======================================
+
+  function navigasiPengguna(tujuan, input) {
     const route = String(tujuan || "")
       .trim()
       .toLowerCase()
       .replace(/\s+/g, "-");
 
     const rawId =
-      typeof data === "object" && data !== null
-        ? data.id
-        : data;
+      typeof input === "object" &&
+      input !== null
+        ? input.id
+        : input;
 
     const item =
-      [...barangApi, ...barang].find((b) => b.id === String(rawId)
+      barang.find(
+        (b) => b.id === String(rawId)
       ) ||
       barang.find(
-        (b) => b.id === `demo-${rawId}`
+        (b) => b.id === `item-${rawId}`
       );
 
-    // Route lengkap dengan ID barang
     if (
       /^(detail|klaim|rekomendasi|proses-analisis)\/[\w-]+$/.test(
         route
@@ -2171,7 +2926,14 @@ export default function App() {
       return pergi(route);
     }
 
-    // Beranda pengguna
+    if (ADMIN_ROUTES.includes(route)) {
+      if (pengguna?.role !== "admin") {
+        return pergi("beranda");
+      }
+
+      return pergi(route);
+    }
+
     if (
       [
         "beranda",
@@ -2179,25 +2941,19 @@ export default function App() {
         "beranda-pengguna",
       ].includes(route)
     ) {
-      return pergi(
-        pengguna?.role === "user"
-          ? "beranda-pengguna"
-          : "beranda"
-      );
+      return pergi("beranda");
     }
 
-    // Cari barang
     if (
       ["cari", "cari-barang"].includes(route)
     ) {
       return cari(
-        typeof data === "string"
-          ? data
-          : data?.keyword || ""
+        typeof input === "string"
+          ? input
+          : input?.keyword || ""
       );
     }
 
-    // Detail / klaim / rekomendasi
     if (
       [
         "detail",
@@ -2218,24 +2974,23 @@ export default function App() {
           ? "klaim"
           : "rekomendasi";
 
-      return pergi(`${namaRoute}/${item.id}`);
+      return pergi(
+        `${namaRoute}/${item.id}`
+      );
     }
 
-    // Bantuan
     if (
       ["bantuan", "bantuan-klaim"].includes(route)
     ) {
       return pergi("bantuan-klaim");
     }
 
-    // Logout
     if (
       ["logout", "keluar"].includes(route)
     ) {
       return keluar();
     }
 
-    // Halaman lainnya
     if (
       [
         "lapor-hilang",
@@ -2250,13 +3005,11 @@ export default function App() {
       return pergi(route);
     }
 
-    alert(
-      "Fitur ini belum tersedia pada prototype FindIt."
-    );
+    return pergi("halaman-tidak-ditemukan");
   }
 
   // ======================================
-  // INFORMASI ROUTE AKTIF
+  // HAK AKSES HALAMAN
   // ======================================
 
   const [ruteHalaman, id] = rute.split("/");
@@ -2268,17 +3021,10 @@ export default function App() {
         ? "cari"
         : ruteHalaman;
 
-  const halamanKhususAdmin = [
-    "admin",
-    "admin-dashboard",
-    "data-barang",
-    "data-pengguna",
-    "input-barang-temuan",
-    "verifikasi-laporan",
-  ];
-
-  const halamanWajibLogin = [
+  const wajibLogin = [
     "beranda-pengguna",
+    "cari",
+    "detail",
     "lapor-hilang",
     "lapor-ditemukan",
     "proses-analisis",
@@ -2286,35 +3032,51 @@ export default function App() {
     "klaim",
     "laporan-saya",
     "profil-saya",
-    ...halamanKhususAdmin,
+    ...ADMIN_ROUTES,
   ];
 
-  let tujuanAman = halamanDiminta;
+  let halaman = halamanDiminta;
 
   if (
     !pengguna &&
-    halamanWajibLogin.includes(halamanDiminta)
+    wajibLogin.includes(halamanDiminta)
   ) {
-    tujuanAman = "masuk";
+    halaman = "masuk";
+
   } else if (
-    halamanKhususAdmin.includes(halamanDiminta) &&
+    ADMIN_ROUTES.includes(halamanDiminta) &&
     pengguna?.role !== "admin"
   ) {
-    tujuanAman = "beranda-pengguna";
+    halaman = "beranda-pengguna";
   }
 
-  const halaman = tujuanAman;
-
   useEffect(() => {
-    if (!cekSesi && tujuanAman !== halamanDiminta) {
-      window.location.hash = tujuanAman;
-      setRute(tujuanAman);
+    if (
+      cekSesi ||
+      halaman === halamanDiminta
+    ) {
+      return;
     }
-  }, [cekSesi, tujuanAman, halamanDiminta]);
 
+    if (
+      halaman === "masuk" &&
+      wajibLogin.includes(halamanDiminta)
+    ) {
+      tujuanLogin.current = rute;
+    }
 
-  const detail = [...barangApi, ...barang].find(
-    (b) => b.id === id
+    window.location.hash = halaman;
+    setRute(halaman);
+
+  }, [
+    halaman,
+    halamanDiminta,
+    cekSesi,
+    rute,
+  ]);
+
+  const detail = barang.find(
+    (item) => item.id === id
   );
 
   const navigasi = [
@@ -2324,53 +3086,77 @@ export default function App() {
     ["lapor-ditemukan", "Lapor Ditemukan"],
   ];
 
-  const halamanValid = [
-    "beranda",
-    "beranda-pengguna",
-    "cari",
-    "lapor-hilang",
-    "lapor-ditemukan",
-    "proses-analisis",
-    "detail",
-    "rekomendasi",
-    "klaim",
-    "masuk",
-    "daftar",
-    "laporan-saya",
-    "admin",
-    "profil-saya",
-    "bantuan-klaim",
-    "privasi",
-  ];
+  // ======================================
+  // LOADING SESI
+  // ======================================
 
-  if (cekSesi || (dataApiLoading && halaman === "detail")) {
+  if (cekSesi) {
     return (
-      <div
-        className="container page"
-        style={{
-          minHeight: "70vh",
-          display: "grid",
-          placeItems: "center",
-        }}
-      >
-        <p role="status">
-          Memeriksa sesi pengguna...
-        </p>
-      </div>
+      <Loading
+        pesan="Memeriksa sesi pengguna..."
+      />
     );
   }
 
+  // ======================================
+  // DASHBOARD ADMIN
+  // ======================================
+
+  if (
+    pengguna?.role === "admin" &&
+    (
+      ADMIN_ROUTES.includes(halaman) ||
+      halaman === "beranda-pengguna" ||
+      halaman === "beranda"
+    )
+  ) {
+    const pesanAdmin = Object.values(errors)
+      .filter(Boolean)
+      .join(" | ");
+
+    return (
+      <>
+        {pesanAdmin && (
+          <PesanError
+            pesan={pesanAdmin}
+            ulang={refreshData}
+          />
+        )}
+
+        <AdminDashboard
+          user={pengguna}
+          pengguna={pengguna}
+          barang={barang}
+          klaim={klaim}
+          loading={loading}
+
+          onNavigate={navigasiPengguna}
+          onLogout={keluar}
+
+          onVerifyClaim={verifikasiKlaim}
+          onVerifyReport={verifikasiLaporan}
+
+          onSaveFoundItem={simpanTemuanAdmin}
+
+          onUpdateItem={kelolaBarangAdmin}
+          onDeleteItem={hapusBarang}
+
+          onRefresh={refreshData}
+        />
+      </>
+    );
+  }
 
   // ======================================
-  // HALAMAN CARI BARANG
+  // CARI BARANG
   // ======================================
 
   if (halaman === "cari") {
     return (
       <CariBarang
         items={barangApi}
-        loading={dataApiLoading}
-        error={dataApiError}
+        loading={loading}
+        error={errors.items || ""}
         keyword={kataCari}
         user={pengguna}
         onNavigate={navigasiPengguna}
@@ -2380,7 +3166,7 @@ export default function App() {
   }
 
   // ======================================
-  // HALAMAN LAPOR HILANG
+  // LAPOR BARANG HILANG
   // ======================================
 
   if (halaman === "lapor-hilang") {
@@ -2389,23 +3175,57 @@ export default function App() {
         user={pengguna}
         onNavigate={navigasiPengguna}
         onLogout={keluar}
-        onSave={simpanLaporan}
+
+        onSave={(input) =>
+          simpanLaporan({
+            ...input,
+            tipe: "HILANG",
+          })
+        }
       />
     );
   }
 
   // ======================================
-  // HALAMAN PROSES ANALISIS BARU
+  // HASIL REKOMENDASI
   // ======================================
 
-  if (halaman === "proses-analisis") {
+  if (
+    ["proses-analisis", "rekomendasi"].includes(
+      halaman
+    )
+  ) {
+    if (loading) {
+      return (
+        <Loading
+          pesan="Mencari barang yang sesuai..."
+        />
+      );
+    }
+
+    const pesan =
+      errors.reports ||
+      errors.recommendations ||
+      errors.items;
+
+    if (pesan) {
+      return (
+        <div className="container page">
+          <PesanError
+            pesan={pesan}
+            ulang={refreshData}
+          />
+        </div>
+      );
+    }
+
     return (
-      <ProsesAnalisis
-        laporan={detail}
-        barang={barang}
+      <Rekomendasi
+        acuan={detail}
+        rekomendasi={rekomendasi}
+        barang={barangApi}
         pengguna={pengguna}
         pergi={pergi}
-        keluar={keluar}
       />
     );
   }
@@ -2422,11 +3242,13 @@ export default function App() {
   ) {
     return (
       <UserHome
-        userName={pengguna.nama || "Mahasiswa"}
+        userName={
+          pengguna.nama || "Mahasiswa"
+        }
         userEmail={pengguna.email}
         items={barangApi}
-        loading={dataApiLoading}
-        error={dataApiError}
+        loading={loading}
+        error={errors.items || ""}
         onNavigate={navigasiPengguna}
         onLogout={keluar}
       />
@@ -2434,90 +3256,42 @@ export default function App() {
   }
 
   // ======================================
-  // BERANDA PENGGUNA BELUM LOGIN
+  // LOADING DATA DETAIL
   // ======================================
 
   if (
-    halaman === "beranda-pengguna" &&
-    !pengguna
+    loading &&
+    [
+      "detail",
+      "klaim",
+      "laporan-saya",
+    ].includes(halaman)
   ) {
     return (
-      <AuthPage
-        daftar={false}
-        masuk={masuk}
-        registrasi={registrasi}
-        pergi={pergi}
-      />
+      <Loading pesan="Memuat data..." />
     );
   }
 
   // ======================================
-  // ADMIN
-  // ======================================
-
-  if (
-    halaman === "beranda-pengguna" &&
-    pengguna?.role === "admin"
-  ) {
-    return (
-      <AdminDashboard
-  user={pengguna}
-  pengguna={pengguna}
-  barang={barang}
-  klaim={klaim}
-  onNavigate={navigasiPengguna}
-  onLogout={keluar}
-  onVerifyClaim={verifikasiKlaim}
-  onVerifyReport={(laporanId, disetujui) => {
-    if (pengguna?.role !== "admin") {
-      throw new Error("Akses admin diperlukan.");
-    }
-
-    const target = barang.find(
-      (item) => String(item.id) === String(laporanId)
-    );
-
-    if (!target) {
-      throw new Error("Laporan tidak ditemukan.");
-    }
-
-    const next = barang.map((item) =>
-      String(item.id) === String(laporanId)
-        ? {
-            ...item,
-            statusVerifikasi: disetujui
-              ? "Terverifikasi"
-              : "Ditolak",
-            status: disetujui
-              ? item.tipe === "HILANG"
-                ? "Hilang"
-                : "Ditemukan"
-              : "Ditolak",
-            tanggalVerifikasi: new Date().toISOString(),
-          }
-        : item
-    );
-
-    localStorage.setItem(
-      "findit_barang_final_v1",
-      JSON.stringify(next)
-    );
-
-    setBarang(next);
-
-    return true;
-  }}
-/>
-    );
-  }
-
-  // ======================================
-  // NAVBAR UMUM
+  // NAVBAR DAN HALAMAN UMUM
   // ======================================
 
   const auth = ["masuk", "daftar"].includes(
     halaman
   );
+
+  const halamanValid = [
+    "beranda",
+    "lapor-ditemukan",
+    "detail",
+    "klaim",
+    "masuk",
+    "daftar",
+    "laporan-saya",
+    "profil-saya",
+    "bantuan-klaim",
+    "privasi",
+  ];
 
   return (
     <>
@@ -2550,11 +3324,13 @@ export default function App() {
             {navigasi.map(([route, nama]) => (
               <button
                 key={route}
+
                 className={
                   halaman === route
                     ? "active"
                     : ""
                 }
+
                 onClick={() => pergi(route)}
               >
                 {nama}
@@ -2565,31 +3341,33 @@ export default function App() {
           <div className="nav-right">
             {pengguna ? (
               <>
+                <button
+                  onClick={() =>
+                    pergi("beranda")
+                  }
+                >
+                  {pengguna.role === "admin"
+                    ? "Admin"
+                    : "Beranda Pengguna"}
+                </button>
+
                 {pengguna.role === "user" && (
                   <button
                     onClick={() =>
-                      pergi("beranda-pengguna")
+                      pergi("laporan-saya")
                     }
                   >
-                    Beranda Pengguna
+                    Laporan Saya
                   </button>
                 )}
 
                 <button
                   onClick={() =>
-                    pergi("laporan-saya")
+                    pergi("profil-saya")
                   }
                 >
-                  Laporan Saya
+                  Profil
                 </button>
-
-                {pengguna.role === "admin" && (
-                  <button
-                    onClick={() => pergi("admin")}
-                  >
-                    Admin
-                  </button>
-                )}
 
                 <button
                   className="btn btn-primary btn-small"
@@ -2601,14 +3379,18 @@ export default function App() {
             ) : (
               <>
                 <button
-                  onClick={() => pergi("masuk")}
+                  onClick={() =>
+                    pergi("masuk")
+                  }
                 >
                   Masuk
                 </button>
 
                 <button
                   className="btn btn-primary btn-small"
-                  onClick={() => pergi("daftar")}
+                  onClick={() =>
+                    pergi("daftar")
+                  }
                 >
                   Daftar
                 </button>
@@ -2620,61 +3402,51 @@ export default function App() {
             className="menu-toggle"
             aria-label="Buka menu"
             aria-expanded={menuBuka}
-            onClick={() => setMenuBuka(!menuBuka)}
+            onClick={() =>
+              setMenuBuka(!menuBuka)
+            }
           >
             <Icon name="menu" />
           </button>
         </div>
       </header>
 
-      {/* ==================================
-          KONTEN HALAMAN UMUM
-      ================================== */}
-
       <main>
-        {/* BERANDA AWAL */}
-
         {halaman === "beranda" && (
           <Beranda
             barang={barangApi}
+            pengguna={pengguna}
             pergi={pergi}
             cari={cari}
           />
         )}
 
-        {/* LAPOR DITEMUKAN */}
-
         {halaman === "lapor-ditemukan" && (
           <FormLaporan
-            key="ditemukan"
-            tipe="DITEMUKAN"
             pengguna={pengguna}
             simpan={simpanLaporan}
             pergi={pergi}
           />
         )}
 
-        {/* DETAIL BARANG */}
-
         {halaman === "detail" && (
-          <DetailBarang
-            barang={detail}
-            pengguna={pengguna}
-            pergi={pergi}
-          />
+          <>
+            <PesanError
+              pesan={
+                id?.startsWith("report-")
+                  ? errors.reports
+                  : errors.items
+              }
+              ulang={refreshData}
+            />
+
+            <DetailBarang
+              barang={detail}
+              pengguna={pengguna}
+              pergi={pergi}
+            />
+          </>
         )}
-
-        {/* REKOMENDASI */}
-
-        {halaman === "rekomendasi" && (
-          <Rekomendasi
-            acuan={detail}
-            barang={barang}
-            pergi={pergi}
-          />
-        )}
-
-        {/* KLAIM BARANG */}
 
         {halaman === "klaim" && (
           <HalamanKlaim
@@ -2685,8 +3457,6 @@ export default function App() {
           />
         )}
 
-        {/* LOGIN DAN REGISTRASI */}
-
         {auth && (
           <AuthPage
             daftar={halaman === "daftar"}
@@ -2696,71 +3466,16 @@ export default function App() {
           />
         )}
 
-        {/* LAPORAN SAYA */}
-
         {halaman === "laporan-saya" && (
           <LaporanSaya
             pengguna={pengguna}
             barang={barang}
             klaim={klaim}
             pergi={pergi}
+            errors={errors}
+            refreshData={refreshData}
           />
         )}
-
-        {/* DASHBOARD ADMIN */}
-
-        {halaman === "admin" && (
-          <AdminDashboard
-  user={pengguna}
-  pengguna={pengguna}
-  barang={barang}
-  klaim={klaim}
-  onNavigate={navigasiPengguna}
-  onLogout={keluar}
-  onVerifyClaim={verifikasiKlaim}
-  onVerifyReport={(laporanId, disetujui) => {
-    if (pengguna?.role !== "admin") {
-      throw new Error("Akses admin diperlukan.");
-    }
-
-    const target = barang.find(
-      (item) => String(item.id) === String(laporanId)
-    );
-
-    if (!target) {
-      throw new Error("Laporan tidak ditemukan.");
-    }
-
-    const next = barang.map((item) =>
-      String(item.id) === String(laporanId)
-        ? {
-            ...item,
-            statusVerifikasi: disetujui
-              ? "Terverifikasi"
-              : "Ditolak",
-            status: disetujui
-              ? item.tipe === "HILANG"
-                ? "Hilang"
-                : "Ditemukan"
-              : "Ditolak",
-            tanggalVerifikasi: new Date().toISOString(),
-          }
-        : item
-    );
-
-    localStorage.setItem(
-      "findit_barang_final_v1",
-      JSON.stringify(next)
-    );
-
-    setBarang(next);
-
-    return true;
-  }}
-/>
-        )}
-
-        {/* HALAMAN INFORMASI */}
 
         {[
           "profil-saya",
@@ -2774,15 +3489,15 @@ export default function App() {
           />
         )}
 
-        {/* HALAMAN TIDAK DITEMUKAN */}
-
         {!halamanValid.includes(halaman) && (
           <div className="container page">
             <h2>Halaman tidak ditemukan.</h2>
 
             <button
               className="btn btn-primary"
-              onClick={() => pergi("beranda")}
+              onClick={() =>
+                pergi("beranda")
+              }
             >
               Kembali ke Beranda
             </button>
@@ -2790,22 +3505,17 @@ export default function App() {
         )}
       </main>
 
-      {/* ==================================
-          FOOTER
-      ================================== */}
-
       <footer className="site-footer">
         <div className="container">
           <span>
-            ðŸ”Ž <strong>FindIt</strong> Â© 2026
-            â€” Prototype Kampus
+            <strong>FindIt</strong> © 2026
           </span>
 
-          <span>Lost & Found Kampus</span>
+          <span>
+            Lost & Found Kampus
+          </span>
         </div>
       </footer>
     </>
   );
 }
-
-
