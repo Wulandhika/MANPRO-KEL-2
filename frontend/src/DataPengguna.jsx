@@ -1,21 +1,35 @@
-﻿import { useMemo, useState } from "react";
+﻿
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from "react";
+
+import {
+  getAdminUsers,
+  updateUserRole,
+  updateUserStatus
+} from "./finditApi.js";
+
 import "./DataPengguna.css";
 
-const PAGE_SIZE = 8;
-const KEY_ACCOUNTS = "findit_akun_demo_v1";
-const KEY_SETTINGS = "findit_admin_user_settings_v1";
+// ==========================================
+// KONSTANTA
+// ==========================================
 
-function read(key, fallback) {
-  try {
-    return JSON.parse(localStorage.getItem(key)) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
+const PAGE_SIZE = 8;
+
+// ==========================================
+// KOMPONEN DAN FUNGSI BANTU
+// ==========================================
 
 function Icon({ name }) {
   return (
-    <span className="material-symbols-outlined">
+    <span
+      className="material-symbols-outlined"
+      aria-hidden="true"
+    >
       {name}
     </span>
   );
@@ -33,8 +47,13 @@ function initials(name) {
 
 function tanggal(value) {
   if (!value) return "-";
+
   const d = new Date(value);
-  if (isNaN(d.getTime())) return "-";
+
+  if (Number.isNaN(d.getTime())) {
+    return "-";
+  }
+
   return d.toLocaleString("id-ID", {
     timeZone: "Asia/Jakarta",
     day: "2-digit",
@@ -45,210 +64,590 @@ function tanggal(value) {
   }) + " WIB";
 }
 
+// ==========================================
+// PEMBATASAN AKSES HALAMAN
+// ==========================================
+
 export default function DataPengguna({
-  barang = [],
   admin = null,
   onDashboard = () => {}
 }) {
-  const [accounts] = useState(() => read(KEY_ACCOUNTS, []));
-  const [settings, setSettings] = useState(
-    () => read(KEY_SETTINGS, {})
+  if (
+    !admin ||
+    admin.role !== "admin" ||
+    !admin.token
+  ) {
+    return (
+      <section className="dp-page">
+        <div className="dp-empty-state">
+          <div className="dp-empty-icon">
+            <Icon name="lock" />
+          </div>
+
+          <h2>Akses tidak tersedia</h2>
+
+          <p>
+            Halaman ini hanya dapat diakses oleh Admin.
+            Silakan login kembali menggunakan akun Admin.
+          </p>
+
+          <button
+            type="button"
+            className="dp-empty-reset"
+            onClick={onDashboard}
+          >
+            Kembali ke Dashboard
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <DataPenggunaContent
+      key={`${admin.id}-${admin.token}`}
+      admin={admin}
+      onDashboard={onDashboard}
+    />
   );
+}
+
+// ==========================================
+// KOMPONEN UTAMA DATA PENGGUNA
+// ==========================================
+
+function DataPenggunaContent({
+  admin,
+  onDashboard
+}) {
+
+  // ========================================
+  // DATA PENGGUNA DARI BACKEND
+  // ========================================
+
+  const [users, setUsers] = useState([]);
+
+  const [loading, setLoading] =
+    useState(true);
+
+  const [error, setError] =
+    useState("");
+
+  const [revision, setRevision] =
+    useState(0);
+
+  // ========================================
+  // PENCARIAN DAN FILTER
+  // ========================================
+
   const [search, setSearch] = useState("");
   const [role, setRole] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
-  const [detail, setDetail] = useState(null);
-  const [editing, setEditing] = useState(null);
-  const [editRole, setEditRole] = useState("user");
-  const [message, setMessage] = useState("");
-  const [confirmUser, setConfirmUser] = useState(null);
-  const [confirmLoading, setConfirmLoading] = useState(false);
-  const [confirmError, setConfirmError] = useState("");
 
-  const currentAdmin = String(
-    admin?.email || "admin@findit.test"
+  // ========================================
+  // DETAIL DAN EDIT ROLE
+  // ========================================
+
+  const [detail, setDetail] =
+    useState(null);
+
+  const [editing, setEditing] =
+    useState(null);
+
+  const [editRole, setEditRole] =
+    useState("user");
+
+  const [editLoading, setEditLoading] =
+    useState(false);
+
+  const [editError, setEditError] =
+    useState("");
+
+  // ========================================
+  // KONFIRMASI STATUS AKUN
+  // ========================================
+
+  const [confirmUser, setConfirmUser] =
+    useState(null);
+
+  const [confirmLoading, setConfirmLoading] =
+    useState(false);
+
+  const [confirmError, setConfirmError] =
+    useState("");
+
+  const [message, setMessage] =
+    useState("");
+
+  const mutationLock = useRef(false);
+
+  const token = admin.token;
+
+  const currentAdminId = String(admin.id);
+
+  const currentAdminEmail = String(
+    admin.email || ""
   ).toLowerCase();
 
-  const users = useMemo(() => {
-    const map = new Map();
+  const busy =
+    editLoading ||
+    confirmLoading;
 
-    function add(data) {
-      const email = String(data.email || "").toLowerCase();
-      if (!email.includes("@")) return;
+  // ========================================
+  // MEMERIKSA AKUN ADMIN SENDIRI
+  // ========================================
 
-      const old = map.get(email) || {};
-      map.set(email, {
-        email,
-        nama: data.nama || old.nama || email.split("@")[0],
-        nomorInduk: data.nomorInduk || old.nomorInduk || "",
-        role: data.role || old.role || "user",
-        status: data.status || old.status || "Aktif",
-        lastLogin: data.lastLogin || old.lastLogin || "",
-        jumlah: old.jumlah || 0
-      });
+  function isCurrentAdmin(user) {
+    return (
+      String(user.id) === currentAdminId ||
+      String(user.email || "").toLowerCase() ===
+        currentAdminEmail
+    );
+  }
+
+  // ========================================
+  // MENGAMBIL DATA DARI POSTGRESQL
+  // ========================================
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    let active = true;
+
+    async function loadUsers() {
+      setLoading(true);
+      setError("");
+
+      try {
+        const result = await getAdminUsers(
+          token,
+          controller.signal
+        );
+
+        if (!active) return;
+
+        setUsers(
+          [...result].sort(
+            (a, b) =>
+              a.nama.localeCompare(
+                b.nama,
+                "id"
+              )
+          )
+        );
+
+      } catch (err) {
+        if (
+          !active ||
+          err.name === "AbortError"
+        ) {
+          return;
+        }
+
+        setUsers([]);
+
+        if (err.status === 401) {
+          setError(
+            "Sesi login telah berakhir. Silakan login kembali."
+          );
+
+        } else if (err.status === 403) {
+          setError(
+            "Kamu tidak memiliki akses untuk mengelola pengguna."
+          );
+
+        } else {
+          setError(
+            err.message ||
+            "Data pengguna gagal dimuat."
+          );
+        }
+
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
     }
 
-    add({
-      nama: admin?.nama || "Admin FindIt",
-      email: currentAdmin,
-      nomorInduk: admin?.nomorInduk,
-      role: "admin",
-      lastLogin: admin?.lastLogin
-    });
+    loadUsers();
 
-    add({
-      nama: "Dimas Fauzi",
-      email: "demo@findit.test",
-      role: "user"
-    });
-
-    if (Array.isArray(accounts)) {
-      accounts.forEach(a => add({
-        email: a.email,
-        nama: a.nama || a.name,
-        nomorInduk: a.nomorInduk || a.nim || a.nip,
-        role: a.role,
-        status: a.status,
-        lastLogin: a.lastLogin || a.lastLoginAt
-      }));
-    }
-
-    barang.forEach(item => {
-      const p = item.pelapor;
-      const email = String(
-        typeof p === "string" ? p : p?.email || ""
-      ).toLowerCase();
-
-      if (!email.includes("@")) return;
-
-      if (!map.has(email)) {
-        add({
-          email,
-          nama: item.namaPelapor ||
-            item.namaPenemu ||
-            (typeof p === "object" ? p?.nama : "") ||
-            email.split("@")[0]
-        });
-      }
-
-      map.get(email).jumlah += 1;
-    });
-
-    return [...map.values()].map(u => ({
-      ...u,
-      ...settings[u.email],
-      email: u.email,
-      jumlah: u.jumlah
-    })).sort((a, b) => a.nama.localeCompare(b.nama, "id"));
-  }, [accounts, barang, admin, currentAdmin, settings]);
-
-  const filtered = users.filter(u => {
-    const q = search.toLowerCase().trim();
-    const text = [
-      u.nama, u.email, u.nomorInduk
-    ].join(" ").toLowerCase();
-
-    return (!q || text.includes(q)) &&
-      (!role || u.role === role) &&
-      (!status || u.status === status);
-  });
-
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const currentPage = Math.min(page, pages);
-  const start = (currentPage - 1) * PAGE_SIZE;
-  const visible = filtered.slice(start, start + PAGE_SIZE);
-
-  function update(email, changes) {
-    const next = {
-      ...settings,
-      [email]: {
-        ...(settings[email] || {}),
-        ...changes
-      }
+    return () => {
+      active = false;
+      controller.abort();
     };
-    localStorage.setItem(KEY_SETTINGS, JSON.stringify(next));
-    setSettings(next);
-  }
 
-  function saveRole() {
-    if (!editing || editing.email === currentAdmin) return;
-    update(editing.email, { role: editRole });
-    setMessage("Role tampilan berhasil diperbarui.");
+  }, [token, revision]);
+
+  // ========================================
+  // MEMUAT ULANG DATA
+  // ========================================
+
+  function refreshUsers() {
+    if (
+      mutationLock.current ||
+      loading
+    ) {
+      return;
+    }
+
+    setDetail(null);
     setEditing(null);
+    setConfirmUser(null);
+    setMessage("");
+    setError("");
+    setLoading(true);
+
+    setRevision(prev => prev + 1);
   }
 
-  function changeStatus(u) {
-    if (u.email === currentAdmin) return;
+  // ========================================
+  // FILTER DATA PENGGUNA
+  // ========================================
 
+  const filtered = useMemo(() => {
+    const q = search
+      .toLowerCase()
+      .trim();
+
+    return users.filter(u => {
+      const text = [
+        u.nama,
+        u.email,
+        u.nomorInduk
+      ]
+        .join(" ")
+        .toLowerCase();
+
+      return (
+        (!q || text.includes(q)) &&
+        (!role || u.role === role) &&
+        (!status || u.status === status)
+      );
+    });
+
+  }, [
+    users,
+    search,
+    role,
+    status
+  ]);
+
+  // ========================================
+  // PAGINATION
+  // ========================================
+
+  const pages = Math.max(
+    1,
+    Math.ceil(
+      filtered.length / PAGE_SIZE
+    )
+  );
+
+  const currentPage = Math.min(
+    page,
+    pages
+  );
+
+  const start =
+    (currentPage - 1) * PAGE_SIZE;
+
+  const visible = filtered.slice(
+    start,
+    start + PAGE_SIZE
+  );
+
+  function resetFilter() {
+    setSearch("");
+    setRole("");
+    setStatus("");
+    setPage(1);
+  }
+
+  // ========================================
+  // MEMPERBARUI DATA SETELAH API BERHASIL
+  // ========================================
+
+  function replaceUser(updatedUser) {
+    setUsers(prev =>
+      prev.map(user =>
+        String(user.id) ===
+        String(updatedUser.id)
+          ? updatedUser
+          : user
+      )
+    );
+  }
+
+  // ========================================
+  // MEMBUKA MODAL EDIT ROLE
+  // ========================================
+
+  function openEdit(user) {
+    if (
+      busy ||
+      loading ||
+      isCurrentAdmin(user)
+    ) {
+      return;
+    }
+
+    setDetail(null);
+    setConfirmUser(null);
+    setEditError("");
+    setMessage("");
+
+    setEditing(user);
+    setEditRole(user.role);
+  }
+
+  // ========================================
+  // MENYIMPAN ROLE KE BACKEND
+  // ========================================
+
+  async function saveRole() {
+    if (
+      !editing ||
+      mutationLock.current ||
+      loading
+    ) {
+      return;
+    }
+
+    if (isCurrentAdmin(editing)) {
+      setEditError(
+        "Admin tidak dapat mengubah role akunnya sendiri."
+      );
+
+      return;
+    }
+
+    if (
+      !["user", "admin"].includes(editRole)
+    ) {
+      setEditError(
+        "Role pengguna tidak valid."
+      );
+
+      return;
+    }
+
+    if (editing.role === editRole) {
+      setEditing(null);
+      return;
+    }
+
+    // Konfirmasi pemberian hak akses Admin.
+
+    if (
+      editRole === "admin" &&
+      !window.confirm(
+        `Jadikan ${editing.nama} sebagai Admin? Pengguna akan memiliki akses pengelolaan FindIt.`
+      )
+    ) {
+      return;
+    }
+
+    mutationLock.current = true;
+
+    setEditLoading(true);
+    setEditError("");
+    setMessage("");
+
+    try {
+      const updatedUser =
+        await updateUserRole(
+          editing.id,
+          editRole,
+          token
+        );
+
+      replaceUser(updatedUser);
+
+      setMessage(
+        `Role ${updatedUser.nama} berhasil diperbarui menjadi ${
+          updatedUser.role === "admin"
+            ? "Admin"
+            : "User"
+        }. Perubahan telah tersimpan di database.`
+      );
+
+      setEditing(null);
+
+    } catch (err) {
+      setEditError(
+        err.message ||
+        "Gagal memperbarui role pengguna."
+      );
+
+    } finally {
+      mutationLock.current = false;
+      setEditLoading(false);
+    }
+  }
+
+  // ========================================
+  // MEMBUKA KONFIRMASI STATUS AKUN
+  // ========================================
+
+  function changeStatus(user) {
+    if (
+      loading ||
+      busy ||
+      isCurrentAdmin(user)
+    ) {
+      return;
+    }
+
+    setDetail(null);
+    setEditing(null);
     setConfirmError("");
-    setConfirmUser(u);
+    setMessage("");
+
+    setConfirmUser(user);
   }
 
   function closeConfirm() {
-    if (confirmLoading) return;
+    if (mutationLock.current) return;
 
     setConfirmUser(null);
     setConfirmError("");
   }
 
-  async function confirmStatusChange() {
-    if (!confirmUser || confirmLoading) return;
+  // ========================================
+  // AKTIF / NONAKTIF AKUN
+  // ========================================
 
-    if (confirmUser.email === currentAdmin) {
-      setConfirmError(
-        "Akun admin yang sedang digunakan tidak dapat dinonaktifkan."
-      );
+  async function confirmStatusChange() {
+    if (
+      !confirmUser ||
+      mutationLock.current ||
+      loading
+    ) {
       return;
     }
 
-    const next =
-      confirmUser.status === "Aktif" ? "Nonaktif" : "Aktif";
+    if (isCurrentAdmin(confirmUser)) {
+      setConfirmError(
+        "Akun Admin yang sedang digunakan tidak dapat dinonaktifkan."
+      );
+
+      return;
+    }
+
+    const nextStatus =
+      !confirmUser.is_active;
+
+    mutationLock.current = true;
+
+    setConfirmLoading(true);
+    setConfirmError("");
+    setMessage("");
 
     try {
-      setConfirmLoading(true);
-      setConfirmError("");
+      const updatedUser =
+        await updateUserStatus(
+          confirmUser.id,
+          nextStatus,
+          token
+        );
 
-      update(confirmUser.email, { status: next });
+      replaceUser(updatedUser);
 
       setMessage(
-        `Status ${confirmUser.nama} berhasil diubah menjadi ${next}.`
+        `Akun ${updatedUser.nama} berhasil ${
+          updatedUser.is_active
+            ? "diaktifkan"
+            : "dinonaktifkan"
+        }. Perubahan telah tersimpan di database.`
       );
 
       setConfirmUser(null);
+
     } catch (err) {
       setConfirmError(
-        err?.message || "Gagal mengubah status pengguna."
+        err.message ||
+        "Gagal mengubah status pengguna."
       );
+
     } finally {
+      mutationLock.current = false;
       setConfirmLoading(false);
     }
   }
 
+  // ========================================
+  // MENUTUP MODAL
+  // ========================================
+
+  function closeModal() {
+    if (mutationLock.current) return;
+
+    setDetail(null);
+    setEditing(null);
+    setEditError("");
+  }
+
+  // ========================================
+  // TAMPILAN HALAMAN
+  // ========================================
+
   return (
     <section className="dp-page">
+
+      {/* JUDUL HALAMAN */}
+
       <div className="dp-heading">
         <div className="dp-breadcrumb">
-          <button onClick={onDashboard}>Dashboard</button>
+          <button
+            type="button"
+            onClick={onDashboard}
+          >
+            Dashboard
+          </button>
+
           <Icon name="chevron_right" />
+
           <span>Data Pengguna</span>
         </div>
+
         <h1>Data Pengguna</h1>
-        <p>Kelola akun mahasiswa, dosen, dan staf yang menggunakan FindIt.</p>
+
+        <p>
+          Kelola akun mahasiswa, dosen,
+          dan staf yang menggunakan FindIt.
+        </p>
       </div>
 
+      {/* PESAN BERHASIL */}
+
       {message && (
-        <div className="dp-message">{message}</div>
+        <div
+          className="dp-message"
+          role="status"
+        >
+          {message}
+        </div>
       )}
 
+      {/* FILTER DAN PENCARIAN */}
+
       <div className="dp-filters">
+
         <div className="dp-search">
           <Icon name="search" />
+
           <input
             placeholder="Cari nama, NIM/NIP, atau email..."
+            aria-label="Cari pengguna"
             value={search}
-            onChange={e => { setSearch(e.target.value); setPage(1); }}
+            onChange={e => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
           />
+
           {search && (
             <button
               type="button"
@@ -264,26 +663,121 @@ export default function DataPengguna({
             </button>
           )}
         </div>
-        <select value={role}
-          onChange={e => { setRole(e.target.value); setPage(1); }}>
-          <option value="">Semua Role</option>
-          <option value="user">User</option>
-          <option value="admin">Admin</option>
+
+        <select
+          value={role}
+          aria-label="Filter role"
+          onChange={e => {
+            setRole(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">
+            Semua Role
+          </option>
+
+          <option value="user">
+            User
+          </option>
+
+          <option value="admin">
+            Admin
+          </option>
         </select>
-        <select value={status}
-          onChange={e => { setStatus(e.target.value); setPage(1); }}>
-          <option value="">Semua Status</option>
-          <option value="Aktif">Aktif</option>
-          <option value="Nonaktif">Nonaktif</option>
+
+        <select
+          value={status}
+          aria-label="Filter status"
+          onChange={e => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">
+            Semua Status
+          </option>
+
+          <option value="Aktif">
+            Aktif
+          </option>
+
+          <option value="Nonaktif">
+            Nonaktif
+          </option>
         </select>
-        <button className="dp-reset" onClick={() => {
-          setSearch(""); setRole(""); setStatus(""); setPage(1);
-        }}>
-          <Icon name="restart_alt" /> Reset
+
+        <button
+          type="button"
+          className="dp-reset"
+          onClick={resetFilter}
+        >
+          <Icon name="restart_alt" />
+          Reset
+        </button>
+
+        <button
+          type="button"
+          className="dp-reset"
+          disabled={loading || busy}
+          onClick={refreshUsers}
+          title="Muat ulang data dari database"
+        >
+          <Icon name="refresh" />
+
+          {loading
+            ? "Memuat..."
+            : "Muat Ulang"}
         </button>
       </div>
 
-      {filtered.length === 0 ? (
+      {/* LOADING DATA */}
+
+      {loading ? (
+        <div
+          className="dp-empty-state"
+          role="status"
+        >
+          <div className="dp-empty-icon">
+            <Icon name="sync" />
+          </div>
+
+          <h2>Memuat Data Pengguna</h2>
+
+          <p>
+            Mengambil data pengguna dari database.
+          </p>
+        </div>
+
+      ) : error ? (
+
+        /* ERROR PENGAMBILAN DATA */
+
+        <div
+          className="dp-empty-state"
+          role="alert"
+        >
+          <div className="dp-empty-icon">
+            <Icon name="error_outline" />
+          </div>
+
+          <h2>Data Gagal Dimuat</h2>
+
+          <p>{error}</p>
+
+          <button
+            type="button"
+            className="dp-empty-reset"
+            onClick={refreshUsers}
+          >
+            <Icon name="refresh" />
+            Coba Lagi
+          </button>
+        </div>
+
+      ) : filtered.length === 0 ? (
+
+        /* DATA KOSONG */
+
         <div className="dp-empty-state">
           <div className="dp-empty-icon">
             <Icon name="person_search" />
@@ -292,145 +786,285 @@ export default function DataPengguna({
           <h2>Pengguna tidak ditemukan</h2>
 
           <p>
-            Tidak ada data pengguna yang cocok dengan
-            {search.trim() ? (
-              <>
-                {" "}kata kunci pencarian{" "}
-                <strong>"{search.trim()}"</strong>
-              </>
-            ) : (
-              " filter yang dipilih"
-            )}
-            . Silakan periksa kembali ejaan atau atur
-            ulang filter pencarian.
+            {users.length === 0
+              ? "Belum ada pengguna yang tersedia."
+              : "Tidak ada pengguna yang sesuai dengan pencarian atau filter."}
           </p>
 
           <button
             type="button"
             className="dp-empty-reset"
-            onClick={() => {
-              setSearch("");
-              setRole("");
-              setStatus("");
-              setPage(1);
-            }}
+            onClick={
+              users.length === 0
+                ? refreshUsers
+                : resetFilter
+            }
           >
             <Icon name="refresh" />
-            Atur Ulang Filter &amp; Pencarian
+
+            {users.length === 0
+              ? "Muat Ulang"
+              : "Atur Ulang Filter & Pencarian"}
           </button>
         </div>
-      ) : (
-      <div className="dp-card">
-        <div className="dp-scroll">
-          <table className="dp-table">
-            <thead>
-              <tr>
-                <th>Pengguna</th>
-                <th>NIM / NIP</th>
-                <th>Role</th>
-                <th>Jumlah Laporan</th>
-                <th>Status</th>
-                <th>Terakhir Masuk</th>
-                <th>Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((u, i) => (
-                <tr key={u.email}>
-                  <td>
-                    <div className="dp-person">
-                      <span className={
-                        "dp-avatar " + (u.role === "admin" ? "dp-admin" : "")
-                      }>
-                        {initials(u.nama)}
-                      </span>
-                      <span>
-                        <strong>{u.nama}</strong>
-                        <small>{u.email}</small>
-                      </span>
-                    </div>
-                  </td>
-                  <td>{u.nomorInduk || "-"}</td>
-                  <td>
-                    <span className="dp-role">
-                      {u.role === "admin" ? "Admin" : "User"}
-                    </span>
-                  </td>
-                  <td>{u.jumlah} laporan</td>
-                  <td>
-                    <span className={
-                      "dp-status " +
-                      (u.status === "Aktif" ? "dp-active" : "dp-inactive")
-                    }>
-                      ● {u.status}
-                    </span>
-                  </td>
-                  <td>{tanggal(u.lastLogin)}</td>
-                  <td>
-                    <div className="dp-actions">
-                      <button title="Lihat Detail"
-                        onClick={() => setDetail(u)}>
-                        <Icon name="visibility" />
-                      </button>
-                      <button title="Ubah Role"
-                        disabled={u.email === currentAdmin}
-                        onClick={() => {
-                          setEditing(u); setEditRole(u.role);
-                        }}>
-                        <Icon name="manage_accounts" />
-                      </button>
-                      <button
-                        title={u.status === "Aktif" ? "Nonaktifkan" : "Aktifkan"}
-                        disabled={u.email === currentAdmin}
-                        onClick={() => changeStatus(u)}>
-                        <Icon name={
-                          u.status === "Aktif" ? "block" : "check_circle"
-                        } />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {!visible.length && (
-                <tr>
-                  <td colSpan={7} className="dp-empty">
-                    Tidak ada pengguna yang sesuai filter.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
 
-        <footer className="dp-footer">
-          <span>
-            Menampilkan {filtered.length ? start + 1 : 0}–
-            {Math.min(start + PAGE_SIZE, filtered.length)}
-            {" "}dari {filtered.length} pengguna
-          </span>
-          <div className="dp-pagination">
-            <button disabled={currentPage === 1}
-              onClick={() => setPage(currentPage - 1)}>‹ Prev</button>
-            <span>{currentPage} / {pages}</span>
-            <button disabled={currentPage === pages}
-              onClick={() => setPage(currentPage + 1)}>Next ›</button>
+      ) : (
+
+        /* TABEL DATA PENGGUNA */
+
+        <div className="dp-card">
+          <div className="dp-scroll">
+
+            <table className="dp-table">
+              <thead>
+                <tr>
+                  <th>Pengguna</th>
+                  <th>NIM / NIP</th>
+                  <th>Role</th>
+                  <th>Jumlah Laporan</th>
+                  <th>Status</th>
+                  <th>Terakhir Masuk</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {visible.map(u => {
+
+                  const akunSendiri =
+                    isCurrentAdmin(u);
+
+                  return (
+                    <tr key={u.id}>
+
+                      {/* NAMA PENGGUNA */}
+
+                      <td>
+                        <div className="dp-person">
+                          <span
+                            className={
+                              "dp-avatar " +
+                              (
+                                u.role === "admin"
+                                  ? "dp-admin"
+                                  : ""
+                              )
+                            }
+                          >
+                            {initials(u.nama)}
+                          </span>
+
+                          <span>
+                            <strong>
+                              {u.nama}
+                            </strong>
+
+                            <small>
+                              {u.email}
+                            </small>
+
+                            {akunSendiri && (
+                              <small>
+                                Akun Anda
+                              </small>
+                            )}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* NIM / NIP */}
+
+                      <td>
+                        {u.nomorInduk || "-"}
+                      </td>
+
+                      {/* ROLE */}
+
+                      <td>
+                        <span className="dp-role">
+                          {u.role === "admin"
+                            ? "Admin"
+                            : "User"}
+                        </span>
+                      </td>
+
+                      {/* JUMLAH LAPORAN */}
+
+                      <td>
+                        {u.jumlah == null
+                          ? "-"
+                          : `${u.jumlah} laporan`}
+                      </td>
+
+                      {/* STATUS AKUN */}
+
+                      <td>
+                        <span
+                          className={
+                            "dp-status " +
+                            (
+                              u.is_active
+                                ? "dp-active"
+                                : "dp-inactive"
+                            )
+                          }
+                        >
+                          ● {u.status}
+                        </span>
+                      </td>
+
+                      {/* TERAKHIR LOGIN */}
+
+                      <td>
+                        {tanggal(u.lastLogin)}
+                      </td>
+
+                      {/* TOMBOL AKSI */}
+
+                      <td>
+                        <div className="dp-actions">
+
+                          <button
+                            type="button"
+                            title="Lihat Detail"
+                            aria-label={`Detail ${u.nama}`}
+                            disabled={busy}
+                            onClick={() => {
+                              setEditing(null);
+                              setConfirmUser(null);
+                              setDetail(u);
+                            }}
+                          >
+                            <Icon name="visibility" />
+                          </button>
+
+                          <button
+                            type="button"
+                            title={
+                              akunSendiri
+                                ? "Tidak dapat mengubah role sendiri"
+                                : "Ubah Role"
+                            }
+                            aria-label={`Ubah role ${u.nama}`}
+                            disabled={
+                              akunSendiri ||
+                              busy
+                            }
+                            onClick={() =>
+                              openEdit(u)
+                            }
+                          >
+                            <Icon name="manage_accounts" />
+                          </button>
+
+                          <button
+                            type="button"
+                            title={
+                              akunSendiri
+                                ? "Tidak dapat mengubah status sendiri"
+                                : u.is_active
+                                  ? "Nonaktifkan"
+                                  : "Aktifkan"
+                            }
+                            aria-label={
+                              `${
+                                u.is_active
+                                  ? "Nonaktifkan"
+                                  : "Aktifkan"
+                              } ${u.nama}`
+                            }
+                            disabled={
+                              akunSendiri ||
+                              busy
+                            }
+                            onClick={() =>
+                              changeStatus(u)
+                            }
+                          >
+                            <Icon
+                              name={
+                                u.is_active
+                                  ? "block"
+                                  : "check_circle"
+                              }
+                            />
+                          </button>
+
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-        </footer>
-      </div>
+
+          {/* PAGINATION */}
+
+          <footer className="dp-footer">
+            <span>
+              Menampilkan{" "}
+              {filtered.length
+                ? start + 1
+                : 0}
+              –
+              {Math.min(
+                start + PAGE_SIZE,
+                filtered.length
+              )}
+              {" "}dari{" "}
+              {filtered.length} pengguna
+            </span>
+
+            <div className="dp-pagination">
+              <button
+                type="button"
+                disabled={currentPage === 1}
+                onClick={() =>
+                  setPage(currentPage - 1)
+                }
+              >
+                ‹ Prev
+              </button>
+
+              <span>
+                {currentPage} / {pages}
+              </span>
+
+              <button
+                type="button"
+                disabled={currentPage === pages}
+                onClick={() =>
+                  setPage(currentPage + 1)
+                }
+              >
+                Next ›
+              </button>
+            </div>
+          </footer>
+        </div>
       )}
 
-            {confirmUser && (
+      {/* ====================================
+          MODAL KONFIRMASI STATUS AKUN
+      ==================================== */}
+
+      {confirmUser && (
         <div
           className="dp-confirm-overlay"
           onClick={closeConfirm}
         >
+
           <section
             className="dp-confirm-modal dp-confirm-deactivate"
             role="dialog"
             aria-modal="true"
             aria-labelledby="dp-confirm-title"
-            onClick={(event) => event.stopPropagation()}
+            onClick={e =>
+              e.stopPropagation()
+            }
           >
+
             <button
               type="button"
               className="dp-confirm-close"
@@ -445,7 +1079,7 @@ export default function DataPengguna({
             <div className="dp-confirm-icon">
               <Icon
                 name={
-                  confirmUser.status === "Aktif"
+                  confirmUser.is_active
                     ? "block"
                     : "check_circle"
                 }
@@ -453,19 +1087,24 @@ export default function DataPengguna({
             </div>
 
             <h2 id="dp-confirm-title">
-              {confirmUser.status === "Aktif"
+              {confirmUser.is_active
                 ? "Nonaktifkan Pengguna?"
                 : "Aktifkan Pengguna?"}
             </h2>
 
             <div className="dp-confirm-profile">
+
               <div className="dp-confirm-avatar">
                 {initials(confirmUser.nama)}
               </div>
 
               <div className="dp-confirm-profile-info">
+
                 <div className="dp-confirm-user-name">
-                  <strong>{confirmUser.nama}</strong>
+                  <strong>
+                    {confirmUser.nama}
+                  </strong>
+
                   <span>
                     {confirmUser.role === "admin"
                       ? "Admin"
@@ -473,29 +1112,34 @@ export default function DataPengguna({
                   </span>
                 </div>
 
-                <small>{confirmUser.email}</small>
+                <small>
+                  {confirmUser.email}
+                </small>
 
                 <p>
-                  {confirmUser.nomorInduk
-                    ? `NIM/NIP: ${confirmUser.nomorInduk}`
-                    : "NIM/NIP: -"}
+                  NIM/NIP:{" "}
+                  {confirmUser.nomorInduk || "-"}
                 </p>
               </div>
             </div>
 
             <p className="dp-confirm-description">
-              {confirmUser.status === "Aktif"
-                ? "Nonaktifkan pengguna ini? Pengguna tidak akan bisa masuk sampai diaktifkan kembali."
-                : "Aktifkan kembali pengguna ini? Status akun akan diubah menjadi aktif."}
+              {confirmUser.is_active
+                ? "Pengguna tidak dapat login atau mengakses API FindIt sampai akunnya diaktifkan kembali."
+                : "Pengguna dapat kembali login dan mengakses FindIt sesuai role yang dimilikinya."}
             </p>
 
             {confirmError && (
-              <div className="dp-confirm-error" role="alert">
+              <div
+                className="dp-confirm-error"
+                role="alert"
+              >
                 {confirmError}
               </div>
             )}
 
             <div className="dp-confirm-buttons">
+
               <button
                 type="button"
                 className="dp-confirm-cancel"
@@ -508,7 +1152,7 @@ export default function DataPengguna({
               <button
                 type="button"
                 className={
-                  confirmUser.status === "Aktif"
+                  confirmUser.is_active
                     ? "dp-confirm-danger"
                     : "dp-confirm-success"
                 }
@@ -517,7 +1161,7 @@ export default function DataPengguna({
               >
                 <Icon
                   name={
-                    confirmUser.status === "Aktif"
+                    confirmUser.is_active
                       ? "person_off"
                       : "person_add"
                   }
@@ -525,7 +1169,7 @@ export default function DataPengguna({
 
                 {confirmLoading
                   ? "Memproses..."
-                  : confirmUser.status === "Aktif"
+                  : confirmUser.is_active
                     ? "Nonaktifkan"
                     : "Aktifkan"}
               </button>
@@ -533,40 +1177,183 @@ export default function DataPengguna({
           </section>
         </div>
       )}
+
+      {/* ====================================
+          MODAL DETAIL DAN EDIT ROLE
+      ==================================== */}
+
       {(detail || editing) && (
-        <div className="dp-overlay"
-          onClick={() => { setDetail(null); setEditing(null); }}>
-          <div className="dp-modal"
-            onClick={e => e.stopPropagation()}>
-            <h2>{detail ? "Detail Pengguna" : "Ubah Role Pengguna"}</h2>
+        <div
+          className="dp-overlay"
+          onClick={closeModal}
+        >
+
+          <div
+            className="dp-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dp-modal-title"
+            onClick={e =>
+              e.stopPropagation()
+            }
+          >
+
+            <h2 id="dp-modal-title">
+              {detail
+                ? "Detail Pengguna"
+                : "Ubah Role Pengguna"}
+            </h2>
+
             {detail ? (
+
+              /* DETAIL PENGGUNA */
+
               <div className="dp-detail">
-                <p><b>Nama:</b> {detail.nama}</p>
-                <p><b>Email:</b> {detail.email}</p>
-                <p><b>NIM/NIP:</b> {detail.nomorInduk || "-"}</p>
-                <p><b>Role:</b> {detail.role}</p>
-                <p><b>Status:</b> {detail.status}</p>
-                <p><b>Laporan:</b> {detail.jumlah}</p>
-                <p><b>Terakhir Masuk:</b> {tanggal(detail.lastLogin)}</p>
+
+                <p>
+                  <b>Nama:</b>{" "}
+                  {detail.nama}
+                </p>
+
+                <p>
+                  <b>Email:</b>{" "}
+                  {detail.email}
+                </p>
+
+                <p>
+                  <b>NIM/NIP:</b>{" "}
+                  {detail.nomorInduk || "-"}
+                </p>
+
+                <p>
+                  <b>Role:</b>{" "}
+                  {detail.role === "admin"
+                    ? "Admin"
+                    : "User"}
+                </p>
+
+                <p>
+                  <b>Status:</b>{" "}
+                  {detail.status}
+                </p>
+
+                <p>
+                  <b>Jumlah Laporan:</b>{" "}
+                  {detail.jumlah ?? "-"}
+                </p>
+
+                <p>
+                  <b>Tanggal Terdaftar:</b>{" "}
+                  {tanggal(detail.created_at)}
+                </p>
+
+                <p>
+                  <b>Terakhir Masuk:</b>{" "}
+                  {tanggal(detail.lastLogin)}
+                </p>
+
               </div>
+
             ) : (
-              <label className="dp-edit-field">
-                Role untuk {editing?.nama}
-                <select value={editRole}
-                  onChange={e => setEditRole(e.target.value)}>
-                  <option value="user">User</option>
-                  <option value="admin">Admin</option>
-                </select>
-              </label>
+
+              /* EDIT ROLE PENGGUNA */
+
+              <>
+                <div className="dp-detail">
+                  <p>
+                    <b>Nama:</b>{" "}
+                    {editing.nama}
+                  </p>
+
+                  <p>
+                    <b>Email:</b>{" "}
+                    {editing.email}
+                  </p>
+
+                  <p>
+                    <b>Role Saat Ini:</b>{" "}
+                    {editing.role === "admin"
+                      ? "Admin"
+                      : "User"}
+                  </p>
+                </div>
+
+                <label className="dp-edit-field">
+                  Role Baru
+
+                  <select
+                    value={editRole}
+                    disabled={editLoading}
+                    onChange={e =>
+                      setEditRole(e.target.value)
+                    }
+                  >
+                    <option value="user">
+                      User
+                    </option>
+
+                    <option value="admin">
+                      Admin
+                    </option>
+                  </select>
+                </label>
+
+                {editRole === "admin" && (
+                  <p
+                    style={{
+                      fontSize: "13px",
+                      color: "#92400e",
+                      background: "#fffbeb",
+                      padding: "12px",
+                      borderRadius: "8px",
+                      marginTop: "12px"
+                    }}
+                  >
+                    Role Admin memberikan akses
+                    pengelolaan barang, laporan,
+                    klaim, dan akun pengguna.
+                  </p>
+                )}
+
+                {editError && (
+                  <div
+                    className="dp-confirm-error"
+                    role="alert"
+                  >
+                    {editError}
+                  </div>
+                )}
+              </>
             )}
+
             <div className="dp-modal-actions">
-              <button onClick={() => {
-                setDetail(null); setEditing(null);
-              }}>Tutup</button>
+
+              <button
+                type="button"
+                disabled={editLoading}
+                onClick={closeModal}
+              >
+                {editing
+                  ? "Batal"
+                  : "Tutup"}
+              </button>
+
               {editing && (
-                <button className="dp-save"
-                  onClick={saveRole}>Simpan</button>
+                <button
+                  type="button"
+                  className="dp-save"
+                  disabled={
+                    editLoading ||
+                    editing.role === editRole
+                  }
+                  onClick={saveRole}
+                >
+                  {editLoading
+                    ? "Menyimpan..."
+                    : "Simpan"}
+                </button>
               )}
+
             </div>
           </div>
         </div>
@@ -574,5 +1361,3 @@ export default function DataPengguna({
     </section>
   );
 }
-
-
